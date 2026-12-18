@@ -6,7 +6,7 @@ Source between @dm markers is for the DM only (the Amber Moon and its 9179 pass)
 
   site/index.html            player edition, full HTML document; Cloudflare deploys only site/ (wrangler.jsonc)
   dm/index.html              DM edition, full HTML document; open it locally
-  dm/moons-of-ganthia.html   DM edition as a fragment; the form published as the Claude artifact
+  dm/moons-of-ganthia.html   DM edition as a full document with the Claude artifact's meta tags; the form published as the artifact
 
 dm/ is gitignored, so GitHub Pages never serves it.
 """
@@ -31,12 +31,22 @@ def fragment(dm):
               + edition((src/"app.js").read_text(), dm) + "\n</script>\n")
     return head, body, script
 
-def document(head, body, script):
+# what the Claude artifact gallery and search read about the page (shown to anyone who can open it)
+SEARCH = ("An animated night sky over the planet Ganthia with its moons, an orrery of their orbits, and a flat map "
+          "and globe of their ley lines. Pick a year, date, hour and latitude, play the nights forward and look around "
+          "the sky. A dark observatory look with a moon roster and brass-edged controls; a fantasy planetarium and "
+          "moon-phase calendar.")
+
+def document(head, body, script, artifact=False):
+    """A full HTML document. artifact=True keeps the Claude artifact's meta tags (viewport-fit sides, search text)."""
     doc_head = ('<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
                 '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">\n'
                 '<meta name="description" content="Moons of Ganthia: the sky, orrery and ley lines of Ganthia\'s moons.">\n')
-    return (doc_head + head.replace('<meta name="claude:viewport-fit-sides" content="cover">\n', '')
-            + '<style>html,body{margin:0}</style>\n</head>\n<body>\n' + body + script + '</body>\n</html>\n')
+    if artifact:
+        head = head.replace('</title>\n', f'</title>\n<meta name="claude:search" content="{SEARCH}">\n', 1)
+    else:
+        head = head.replace('<meta name="claude:viewport-fit-sides" content="cover">\n', '')
+    return (doc_head + head + '<style>html,body{margin:0}</style>\n</head>\n<body>\n' + body + script + '</body>\n</html>\n')
 
 def write(path, text):
     path.parent.mkdir(exist_ok=True)
@@ -51,4 +61,4 @@ write(root / "site" / "index.html", player)
 
 dm = fragment(dm=True)
 write(root / "dm" / "index.html", document(*dm))
-write(root / "dm" / "moons-of-ganthia.html", "".join(dm))
+write(root / "dm" / "moons-of-ganthia.html", document(*dm, artifact=True))

@@ -25,7 +25,7 @@ To update the site: `python3 build.py`, commit `site/index.html`, push.
 ## Layout
 - `site/index.html` — the player edition as a full HTML document; the deployed site. It also opens in any browser with no server.
 - `wrangler.jsonc` — the Cloudflare deploy: static assets from `site/` only.
-- `dm/` — the DM edition: `index.html` (full document) and `moons-of-ganthia.html` (the fragment published as the Claude artifact).
+- `dm/` — the DM edition: `index.html` (full document) and `moons-of-ganthia.html` (the same with the Claude artifact's meta tags, published as the artifact).
 - `src/core.js` — pure orbital math (no DOM). Works in a browser or Node (`require('./src/core.js')`).
 - `src/app.js` — Amber Moon orbit, ley lines, brightness, the three views, controls.
 - `src/head.html`, `src/body.html` — styles and markup.
