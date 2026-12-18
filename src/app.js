@@ -8,7 +8,6 @@ const reduceMotion = window.matchMedia && matchMedia('(prefers-reduced-motion: r
 const TRUE_DIAM = 2*MOON_R/PERI_KM/DEG;                 // closest moon, true apparent diameter (deg)
 const SIZE_MODES = { true: 1, story: 2.5/TRUE_DIAM };
 const EARTH_MOON_R = 0.259*DEG;                           // Earth's Moon apparent radius, for the scale ring
-const DIROLE_LAT = 40;
 const SPEED_RANGE = { night: [1/60, 240], year: [0.25, 30] };  // hours per second / nights per second
 function speedVal(mode){ const [lo,hi] = SPEED_RANGE[mode], x = state.speedX[mode]/100, v = Math.pow(10, Math.log10(lo) + (Math.log10(hi)-Math.log10(lo))*x);
   return Math.abs(v - Math.round(v)) < 1e-9 ? Math.round(v) : v; }   // drop float dust so a whole speed reads whole
@@ -58,16 +57,16 @@ function hill(azDeg){ const a = azDeg*DEG; return 1.3 + 0.9*Math.sin(3*a+.4) + 0
 /*@dm*/// Amber Moon: on a ~1,000-year orbit around the sun (semi-major axis 100× Ganthia's), modelled as a real orbit.
 // Solved so that (a) it was full, opposite the sun, when Sinclair saw it on the 39th of Greenmoon 9179, and
 // (b) on its natural path (no Moon Lure pulls) it passes 178,000 km from the planet's centre, directly over Dirole
-// at about 4 PM on the 40th of Violetmoon, just before sunset. Relative speed 31.4 km/s. Planet gravity is ignored
+// (41.47°N, MapMaker's position) at 3:54 PM on the 40th of Violetmoon, just before sunset. Re-solve with tools/solve.js. Relative speed 31.4 km/s. Planet gravity is ignored
 // (it bends the path by well under a degree).
 const AMBER = { key:'amber', name:'Amber', month:'Fifthmoon', school:'1,000-year orbit', color:[255,150,50] };
-const AMBER_TC = 399.6660, AMBER_RP0 = 1.78e5, AMBER_SPEED = 31.440, AMBER_V = AMBER_SPEED*86400; // km per day
+const AMBER_TC = 399.6628, AMBER_RP0 = 1.78e5, AMBER_SPEED = 31.440, AMBER_V = AMBER_SPEED*86400; // km per day
 const CONTACT_KM = R_PLANET + MOON_R;   // centres this close = the moons touch the ground
 // Moon Lure: the net lure total bends the pass inward. 0 = natural 178,000 km miss; 30 = grazing impact; above 30 = a deeper hit.
 function amberMiss(){ const L = state.lure; return L <= 30 ? CONTACT_KM + (AMBER_RP0 - CONTACT_KM)*(1 - L/30) : Math.max(0, CONTACT_KM*(1 - (L-30)/4)); }
 function amberImpactT(){ const m = amberMiss(); return m <= CONTACT_KM + 1e-6 ? AMBER_TC - Math.sqrt(Math.max(0, CONTACT_KM*CONTACT_KM - m*m))/AMBER_V : null; }
-const amberV = [0.1522702403501628, 0.9883388962818895, -1.8687148099137944e-17];   // direction of travel relative to Ganthia (ecliptic frame)
-const amberB = [0.6597705617681254, -0.10196760368823982, 0.7445168994873455];   // Dirole's zenith at the moment of closest approach
+const amberV = [0.15231991948923207, 0.9883312410962197, -1.868714809913795e-17];   // direction of travel relative to Ganthia (ecliptic frame)
+const amberB = [0.6375001374477498, -0.09825543677073684, 0.7641593053147308];   // Dirole's zenith at the moment of closest approach
 function amberT(t){ return t + (state.year - 9179)*YEAR; }        // the pass belongs to 9179; later years see it receding
 // sun-centred orbit, integrated once, stored as position relative to Ganthia every half day from 9179 day 0 to 9180 day 400
 const AMB_TAB = (()=>{
@@ -116,7 +115,6 @@ function moonMag(m, s){
 function pointR(mag){ return Math.max(0.5, Math.min(2.8, 0.45 + (6.5 - mag)*0.13)); }
 
 // ---------- shared helpers ----------
-function smooth(a,b,x){ x=Math.max(0,Math.min(1,(x-a)/(b-a))); return x*x*(3-2*x); }
 function lerp(a,b,t){ return a+(b-a)*t; }
 function rgba(c,a){ return `rgba(${c[0]|0},${c[1]|0},${c[2]|0},${a})`; }
 function shade(c,f){ return f>=0 ? [c[0]+(255-c[0])*f, c[1]+(255-c[1])*f, c[2]+(255-c[2])*f] : [c[0]*(1+f), c[1]*(1+f), c[2]*(1+f)]; }
@@ -521,20 +519,8 @@ function drawOrrery(sc){
 }
 
 // =================== LEY-LINE MAP ===================
-// Ley line: the track of points directly under a moon during its five closest days (noon on the 18th to noon on the 23rd of its month).
-// Longitude 0 is Dirole's meridian.
-function subPoint(eqv, t){
-  const th = lst(t), f0 = eqv[0]*Math.cos(th) + eqv[1]*Math.sin(th), f1 = -eqv[0]*Math.sin(th) + eqv[1]*Math.cos(th);
-  return {lat: Math.asin(Math.max(-1,Math.min(1,eqv[2])))/DEG, lon: Math.atan2(f1, f0)/DEG};
-}
-// Width follows the moon's apparent size: 1 mile at the start and end of the window, widest at closest approach.
-// The line fades out over the last half-day at each end, as it narrows toward 1 mile.
-const leyLines = MOONS.map(m=>{
-  const dEdge = moonState(m, m.tp-2.5).d, wFull = dEdge/moonState(m, m.tp-2.0).d;
-  const pts=[]; for(let t=m.tp-2.5; t<=m.tp+2.5+1e-9; t+=0.008){ const s=moonState(m,t); const q=subPoint(eclToEq(s.u), t); q.wMi = dEdge/s.d; q.a = smooth(1, wFull, q.wMi); pts.push(q); }
-  const per = subPoint(eclToEq(moonState(m,m.tp).u), m.tp);
-  return {pts, per, wMax: dEdge/moonState(m,m.tp).d};
-});
+// Ley lines (leyTrack in core.js). Longitudes here count from Dirole's meridian; labels and the export use MapMaker's (toMapLon).
+const leyLines = MOONS.map(leyTrack);
 // stroke a polyline whose width and opacity vary point to point
 function strokeSegs(sp, col, alphaMul, pxPerMile){
   ctx.lineCap = 'round';
@@ -626,7 +612,8 @@ function drawMap(sc){
   // axis labels
   ctx.font='500 10px "IBM Plex Mono", monospace'; ctx.fillStyle='rgba(162,156,176,0.85)';
   ctx.textAlign='center'; ctx.textBaseline='top';
-  for(let lo=-180; lo<=180; lo+=60){ const a=m2s(0,lo); ctx.fillText(lo===0?'0° Dirole':`${Math.abs(lo)}°${lo<0?'W':'E'}`, Math.min(x+w-20, Math.max(x+20, lo===180? x+w : a.x)), y+h+4); }
+  // longitudes are labelled as MapMaker numbers them (0° on Rega's meridian); the map itself stays centred on Dirole
+  for(let lo=-120; lo<=180; lo+=60){ const a=m2s(0, lo - DIROLE_LON); ctx.fillText(lo===0?'0° Rega':lo===180?'180°':`${Math.abs(lo)}°${lo<0?'W':'E'}`, Math.min(x+w-20, Math.max(x+20, a.x)), y+h+4); }
   ctx.textAlign='right'; ctx.textBaseline='middle';
   for(let la=-60; la<=60; la+=30){ const a=m2s(la,0); if(x > 40) ctx.fillText(la===0?'0°':`${Math.abs(la)}°${la>0?'N':'S'}`, x-5, a.y); }
   ctx.textAlign='left'; ctx.textBaseline='top'; ctx.fillStyle='rgba(162,156,176,0.75)';
@@ -808,7 +795,7 @@ function ordinal(n){ const s=['th','st','nd','rd'], v=n%100; return n + (s[(v-20
 function dateParts(t){ const d = Math.floor(t), mi = Math.floor(d/40), day = d%40 + 1; return {mi, day, doy:d+1}; }
 function clock(t){ const h = (t - Math.floor(t))*24; let H = Math.floor(h), M = Math.round((h-H)*60); if(M===60){M=0;H=(H+1)%24;} const ap = H<12?'AM':'PM', h12 = (H%12)||12; return `${h12}:${String(M).padStart(2,'0')} ${ap}`; }
 function facing(yawRad){ const n=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW']; const a=((yawRad/DEG)%360+360)%360; return n[Math.round(a/22.5)%16]; }
-function latStr(v){ return v===0 ? '0°' : `${Math.abs(v)}°${v>0?'N':'S'}`; }
+function latStr(v){ return v===0 ? '0°' : `${Number.isInteger(v) ? Math.abs(v) : Math.abs(v).toFixed(1)}°${v>0?'N':'S'}`; }
 function fmtDist(km){ const d = inUnits(km), u = state.units; return d >= 1e7 ? `${(d/1e6).toFixed(0)}M ${u}` : d >= 1e6 ? `${(d/1e6).toFixed(2)}M ${u}` : `${Math.round(d/1e3)}k ${u}`; }
 
 const roster = $('roster'), listEl = $('moonList'); const rows = [];

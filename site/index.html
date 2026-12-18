@@ -138,7 +138,7 @@ select{font-family:var(--font-body);font-size:13px;background:#12131f;color:var(
         <label class="slider"><span class="lbl">Month</span><input id="month" type="range" min="1" max="10" step="1" value="3"><output id="monthOut" style="min-width:84px">Greenmoon</output></label>
         <label class="slider"><span class="lbl">Day</span><input id="day" type="range" min="1" max="40" step="1" value="21"><output id="dayOut" style="min-width:36px">21st</output></label>
         <label class="slider"><span class="lbl">Hour</span><input id="hour" type="range" min="0" max="24" step="0.25" value="0"><output id="hourOut">0:00</output></label>
-        <label class="slider not-orrery"><span class="lbl">Lat</span><input id="lat" type="range" min="-70" max="70" step="1" value="40"><output id="latOut">40°N</output></label>
+        <label class="slider not-orrery"><span class="lbl">Lat</span><input id="lat" type="range" min="-70" max="70" step="1" value="41"><output id="latOut">41.5°N</output></label>
       </div>
       <div class="group">
         <span class="lbl sky-only">Moon size</span>
@@ -182,12 +182,12 @@ const YEAR = 400, EPS = 23.4*DEG;
 const A_KM = 2.30e6, PERI_KM = 1.78e5, ECC = 1 - PERI_KM/A_KM, MOON_R = 806; // 1/10 the volume of Earth's Moon (1737 km × 0.1^(1/3))
 const R_PLANET = 6371, R_SUN = 696000, D_SUN = 1.5e8;
 const MOONS = [
-  {key:'black',  name:'Black',  month:'Blackmoon',  school:'Necromancy',    color:[52,47,62],   rim:[160,140,205], inc:41.8965, sgn: 1, present:true},
+  {key:'black',  name:'Black',  month:'Blackmoon',  school:'Necromancy',    color:[52,47,62],   rim:[160,140,205], inc:43.6471, sgn: 1, present:true},
   {key:'blue',   name:'Blue',   month:'Bluemoon',   school:'Transmutation', color:[86,148,240], inc:18, sgn:-1, present:true},
   {key:'green',  name:'Green',  month:'Greenmoon',  school:'Conjuration',   color:[92,196,112], inc:40, sgn: 1, present:true},
   {key:'gold',   name:'Gold',   month:'Goldmoon',   school:'Abjuration',    color:[243,200,80], inc:75, sgn:-1, present:true},
   {key:'fifth',  name:'Fifth',  month:'Fifthmoon',  school:'(lost)',        color:[255,150,50], inc:30, sgn: 1, present:false},
-  {key:'red',    name:'Red',    month:'Redmoon',    school:'Evocation',     color:[236,78,64],  inc:56.1405, sgn:-1, present:true},
+  {key:'red',    name:'Red',    month:'Redmoon',    school:'Evocation',     color:[236,78,64],  inc:58.0807, sgn:-1, present:true},
   {key:'silver', name:'Silver', month:'Silvermoon', school:'Enchantment',   color:[202,206,216],inc:55, sgn: 1, present:true},
   {key:'eighth', name:'Bronze', month:'Eighthmoon', school:'(shattered)',   color:[184,135,74], inc:47, sgn:-1, present:false},
   {key:'white',  name:'White',  month:'Whitemoon',  school:'Divination',    color:[246,243,234],inc:12, sgn: 1, present:true},
@@ -217,6 +217,11 @@ function sunVec(t){ const l=sunLon(t); return [Math.cos(l),Math.sin(l),0]; }
 const cE=Math.cos(EPS), sE=Math.sin(EPS);
 function eclToEq(v){ return [v[0], v[1]*cE - v[2]*sE, v[1]*sE + v[2]*cE]; }
 function lst(t){ return (90 + 360.9*t)*DEG; }
+// World positions follow MapMaker (the wonderdraft-pipeline atlas): CRS84 degrees, longitude 0 on Rega's meridian.
+// lst() is the sidereal time on Dirole's meridian, so longitudes inside the viewer count from Dirole;
+// add DIROLE_LON for MapMaker's. Dirole's position is its point in MapMaker's master_data/settlements.geojson.
+const DIROLE_LAT = 41.474664, DIROLE_LON = 4.215117;
+function toMapLon(lon){ return ((lon + DIROLE_LON + 180) % 360 + 360) % 360 - 180; }
 function frame(t, latDeg){ const th=lst(t), ph=latDeg*DEG; return {ct:Math.cos(th), st:Math.sin(th), cp:Math.cos(ph), sp:Math.sin(ph)}; }
 // equatorial -> local [East, North, Up]
 function eqToLocal(v, F){
@@ -257,8 +262,24 @@ function moonState(m, t){
   const u=[r[0]/d,r[1]/d,r[2]/d], cosPhi = -dot(S,u);
   return {r, d, u, cosPhi, frac:(1+cosPhi)/2, shadow:shadowFactor(r,S)};
 }
+function smooth(a,b,x){ x=Math.max(0,Math.min(1,(x-a)/(b-a))); return x*x*(3-2*x); }
+// the point on the ground directly under an equatorial direction at time t (longitude from Dirole's meridian)
+function subPoint(eqv, t){
+  const th = lst(t), f0 = eqv[0]*Math.cos(th) + eqv[1]*Math.sin(th), f1 = -eqv[0]*Math.sin(th) + eqv[1]*Math.cos(th);
+  return {lat: Math.asin(Math.max(-1,Math.min(1,eqv[2])))/DEG, lon: Math.atan2(f1, f0)/DEG};
+}
+// Ley line: the track of points directly under a moon during its five closest days (noon on the 18th to noon on the 23rd of its month).
+// Each point has its time t, its width wMi (1 mile at the start and end of the window, widest at closest approach,
+// following the moon's apparent size) and an opacity a that fades the line over the last half-day at each end.
+// per is the point under the moon at closest approach.
+function leyTrack(m){
+  const dEdge = moonState(m, m.tp-2.5).d, wFull = dEdge/moonState(m, m.tp-2.0).d;
+  const pts=[]; for(let t=m.tp-2.5; t<=m.tp+2.5+1e-9; t+=0.008){ const s=moonState(m,t); const q=subPoint(eclToEq(s.u), t); q.t = t; q.wMi = dEdge/s.d; q.a = smooth(1, wFull, q.wMi); pts.push(q); }
+  const per = subPoint(eclToEq(moonState(m,m.tp).u), m.tp);
+  return {pts, per, wMax: dEdge/moonState(m,m.tp).d};
+}
 const UMBRA_LEN = R_PLANET*D_SUN/(R_SUN-R_PLANET);
-if (typeof module!=='undefined') module.exports={ECLIPSE_SEEN,shadowFactor,PASS_DAY,PERI_KM,makeOrbit,sunLon,MOONS,moonState,sunVec,eclToEq,frame,eqToLocal,altAz,YEAR,ECC,A_KM,orbitPos,DEG};
+if (typeof module!=='undefined') module.exports={ECLIPSE_SEEN,shadowFactor,PASS_DAY,PERI_KM,makeOrbit,sunLon,MOONS,moonState,sunVec,eclToEq,frame,eqToLocal,altAz,YEAR,ECC,A_KM,orbitPos,DEG,lst,subPoint,leyTrack,smooth,DIROLE_LAT,DIROLE_LON,toMapLon,R_PLANET};
 
 // ---- Ganthian sky viewer: Sky, Orrery, Ley lines ----
 (function(){
@@ -270,7 +291,6 @@ const reduceMotion = window.matchMedia && matchMedia('(prefers-reduced-motion: r
 const TRUE_DIAM = 2*MOON_R/PERI_KM/DEG;                 // closest moon, true apparent diameter (deg)
 const SIZE_MODES = { true: 1, story: 2.5/TRUE_DIAM };
 const EARTH_MOON_R = 0.259*DEG;                           // Earth's Moon apparent radius, for the scale ring
-const DIROLE_LAT = 40;
 const SPEED_RANGE = { night: [1/60, 240], year: [0.25, 30] };  // hours per second / nights per second
 function speedVal(mode){ const [lo,hi] = SPEED_RANGE[mode], x = state.speedX[mode]/100, v = Math.pow(10, Math.log10(lo) + (Math.log10(hi)-Math.log10(lo))*x);
   return Math.abs(v - Math.round(v)) < 1e-9 ? Math.round(v) : v; }   // drop float dust so a whole speed reads whole
@@ -328,7 +348,6 @@ function moonMag(m, s){
 function pointR(mag){ return Math.max(0.5, Math.min(2.8, 0.45 + (6.5 - mag)*0.13)); }
 
 // ---------- shared helpers ----------
-function smooth(a,b,x){ x=Math.max(0,Math.min(1,(x-a)/(b-a))); return x*x*(3-2*x); }
 function lerp(a,b,t){ return a+(b-a)*t; }
 function rgba(c,a){ return `rgba(${c[0]|0},${c[1]|0},${c[2]|0},${a})`; }
 function shade(c,f){ return f>=0 ? [c[0]+(255-c[0])*f, c[1]+(255-c[1])*f, c[2]+(255-c[2])*f] : [c[0]*(1+f), c[1]*(1+f), c[2]*(1+f)]; }
@@ -687,20 +706,8 @@ function drawOrrery(sc){
 }
 
 // =================== LEY-LINE MAP ===================
-// Ley line: the track of points directly under a moon during its five closest days (noon on the 18th to noon on the 23rd of its month).
-// Longitude 0 is Dirole's meridian.
-function subPoint(eqv, t){
-  const th = lst(t), f0 = eqv[0]*Math.cos(th) + eqv[1]*Math.sin(th), f1 = -eqv[0]*Math.sin(th) + eqv[1]*Math.cos(th);
-  return {lat: Math.asin(Math.max(-1,Math.min(1,eqv[2])))/DEG, lon: Math.atan2(f1, f0)/DEG};
-}
-// Width follows the moon's apparent size: 1 mile at the start and end of the window, widest at closest approach.
-// The line fades out over the last half-day at each end, as it narrows toward 1 mile.
-const leyLines = MOONS.map(m=>{
-  const dEdge = moonState(m, m.tp-2.5).d, wFull = dEdge/moonState(m, m.tp-2.0).d;
-  const pts=[]; for(let t=m.tp-2.5; t<=m.tp+2.5+1e-9; t+=0.008){ const s=moonState(m,t); const q=subPoint(eclToEq(s.u), t); q.wMi = dEdge/s.d; q.a = smooth(1, wFull, q.wMi); pts.push(q); }
-  const per = subPoint(eclToEq(moonState(m,m.tp).u), m.tp);
-  return {pts, per, wMax: dEdge/moonState(m,m.tp).d};
-});
+// Ley lines (leyTrack in core.js). Longitudes here count from Dirole's meridian; labels and the export use MapMaker's (toMapLon).
+const leyLines = MOONS.map(leyTrack);
 // stroke a polyline whose width and opacity vary point to point
 function strokeSegs(sp, col, alphaMul, pxPerMile){
   ctx.lineCap = 'round';
@@ -791,7 +798,8 @@ function drawMap(sc){
   // axis labels
   ctx.font='500 10px "IBM Plex Mono", monospace'; ctx.fillStyle='rgba(162,156,176,0.85)';
   ctx.textAlign='center'; ctx.textBaseline='top';
-  for(let lo=-180; lo<=180; lo+=60){ const a=m2s(0,lo); ctx.fillText(lo===0?'0° Dirole':`${Math.abs(lo)}°${lo<0?'W':'E'}`, Math.min(x+w-20, Math.max(x+20, lo===180? x+w : a.x)), y+h+4); }
+  // longitudes are labelled as MapMaker numbers them (0° on Rega's meridian); the map itself stays centred on Dirole
+  for(let lo=-120; lo<=180; lo+=60){ const a=m2s(0, lo - DIROLE_LON); ctx.fillText(lo===0?'0° Rega':lo===180?'180°':`${Math.abs(lo)}°${lo<0?'W':'E'}`, Math.min(x+w-20, Math.max(x+20, a.x)), y+h+4); }
   ctx.textAlign='right'; ctx.textBaseline='middle';
   for(let la=-60; la<=60; la+=30){ const a=m2s(la,0); if(x > 40) ctx.fillText(la===0?'0°':`${Math.abs(la)}°${la>0?'N':'S'}`, x-5, a.y); }
   ctx.textAlign='left'; ctx.textBaseline='top'; ctx.fillStyle='rgba(162,156,176,0.75)';
@@ -959,7 +967,7 @@ function ordinal(n){ const s=['th','st','nd','rd'], v=n%100; return n + (s[(v-20
 function dateParts(t){ const d = Math.floor(t), mi = Math.floor(d/40), day = d%40 + 1; return {mi, day, doy:d+1}; }
 function clock(t){ const h = (t - Math.floor(t))*24; let H = Math.floor(h), M = Math.round((h-H)*60); if(M===60){M=0;H=(H+1)%24;} const ap = H<12?'AM':'PM', h12 = (H%12)||12; return `${h12}:${String(M).padStart(2,'0')} ${ap}`; }
 function facing(yawRad){ const n=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW']; const a=((yawRad/DEG)%360+360)%360; return n[Math.round(a/22.5)%16]; }
-function latStr(v){ return v===0 ? '0°' : `${Math.abs(v)}°${v>0?'N':'S'}`; }
+function latStr(v){ return v===0 ? '0°' : `${Number.isInteger(v) ? Math.abs(v) : Math.abs(v).toFixed(1)}°${v>0?'N':'S'}`; }
 function fmtDist(km){ const d = inUnits(km), u = state.units; return d >= 1e7 ? `${(d/1e6).toFixed(0)}M ${u}` : d >= 1e6 ? `${(d/1e6).toFixed(2)}M ${u}` : `${Math.round(d/1e3)}k ${u}`; }
 
 const roster = $('roster'), listEl = $('moonList'); const rows = [];

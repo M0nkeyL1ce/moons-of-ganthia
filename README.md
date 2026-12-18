@@ -35,6 +35,7 @@ To update the site: `python3 build.py`, commit `site/index.html`, push.
   - `node tools/tune2.js <perigee_km> <moon_index> <tilt_min> <tilt_max>` — coarse search for tilts whose ley line crosses Dirole (Black = 0, Red = 5).
   - `node tools/fine2.js <moon_index> <tilt> <t_guess> [range] [step]` — fine refinement of one tilt.
   - `node tools/solve.js` — solves the Amber Moon orbit (full at the 39th of Greenmoon sighting, overhead Dirole on the 40th); writes `amber_sol.json`.
+  - `node tools/export_ley.js [out.geojson]` — writes the ley lines as GeoJSON for MapMaker (default `exports/ley_lines.geojson`, not committed).
   - `node tools/amber3.js` — prints the Amber Moon's distance, phase, place and magnitude through 9179, read from `src/app.js`.
 
 After changing any orbital constant, re-run the tuning scripts: the Dirole crossings and the Amber solution depend on all of them.

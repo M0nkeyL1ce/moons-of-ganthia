@@ -4,12 +4,12 @@ const YEAR = 400, EPS = 23.4*DEG;
 const A_KM = 2.30e6, PERI_KM = 1.78e5, ECC = 1 - PERI_KM/A_KM, MOON_R = 806; // 1/10 the volume of Earth's Moon (1737 km × 0.1^(1/3))
 const R_PLANET = 6371, R_SUN = 696000, D_SUN = 1.5e8;
 const MOONS = [
-  {key:'black',  name:'Black',  month:'Blackmoon',  school:'Necromancy',    color:[52,47,62],   rim:[160,140,205], inc:41.8965, sgn: 1, present:true},
+  {key:'black',  name:'Black',  month:'Blackmoon',  school:'Necromancy',    color:[52,47,62],   rim:[160,140,205], inc:43.6471, sgn: 1, present:true},
   {key:'blue',   name:'Blue',   month:'Bluemoon',   school:'Transmutation', color:[86,148,240], inc:18, sgn:-1, present:true},
   {key:'green',  name:'Green',  month:'Greenmoon',  school:'Conjuration',   color:[92,196,112], inc:40, sgn: 1, present:true},
   {key:'gold',   name:'Gold',   month:'Goldmoon',   school:'Abjuration',    color:[243,200,80], inc:75, sgn:-1, present:true},
   {key:'fifth',  name:/*@dm*/'Amber'/*@end*//*@player 'Fifth'*/,  month:'Fifthmoon',  school:'(lost)',        color:[255,150,50], inc:30, sgn: 1, present:false},
-  {key:'red',    name:'Red',    month:'Redmoon',    school:'Evocation',     color:[236,78,64],  inc:56.1405, sgn:-1, present:true},
+  {key:'red',    name:'Red',    month:'Redmoon',    school:'Evocation',     color:[236,78,64],  inc:58.0807, sgn:-1, present:true},
   {key:'silver', name:'Silver', month:'Silvermoon', school:'Enchantment',   color:[202,206,216],inc:55, sgn: 1, present:true},
   {key:'eighth', name:'Bronze', month:'Eighthmoon', school:'(shattered)',   color:[184,135,74], inc:47, sgn:-1, present:false},
   {key:'white',  name:'White',  month:'Whitemoon',  school:'Divination',    color:[246,243,234],inc:12, sgn: 1, present:true},
@@ -39,6 +39,11 @@ function sunVec(t){ const l=sunLon(t); return [Math.cos(l),Math.sin(l),0]; }
 const cE=Math.cos(EPS), sE=Math.sin(EPS);
 function eclToEq(v){ return [v[0], v[1]*cE - v[2]*sE, v[1]*sE + v[2]*cE]; }
 function lst(t){ return (90 + 360.9*t)*DEG; }
+// World positions follow MapMaker (the wonderdraft-pipeline atlas): CRS84 degrees, longitude 0 on Rega's meridian.
+// lst() is the sidereal time on Dirole's meridian, so longitudes inside the viewer count from Dirole;
+// add DIROLE_LON for MapMaker's. Dirole's position is its point in MapMaker's master_data/settlements.geojson.
+const DIROLE_LAT = 41.474664, DIROLE_LON = 4.215117;
+function toMapLon(lon){ return ((lon + DIROLE_LON + 180) % 360 + 360) % 360 - 180; }
 function frame(t, latDeg){ const th=lst(t), ph=latDeg*DEG; return {ct:Math.cos(th), st:Math.sin(th), cp:Math.cos(ph), sp:Math.sin(ph)}; }
 // equatorial -> local [East, North, Up]
 function eqToLocal(v, F){
@@ -79,5 +84,21 @@ function moonState(m, t){
   const u=[r[0]/d,r[1]/d,r[2]/d], cosPhi = -dot(S,u);
   return {r, d, u, cosPhi, frac:(1+cosPhi)/2, shadow:shadowFactor(r,S)};
 }
+function smooth(a,b,x){ x=Math.max(0,Math.min(1,(x-a)/(b-a))); return x*x*(3-2*x); }
+// the point on the ground directly under an equatorial direction at time t (longitude from Dirole's meridian)
+function subPoint(eqv, t){
+  const th = lst(t), f0 = eqv[0]*Math.cos(th) + eqv[1]*Math.sin(th), f1 = -eqv[0]*Math.sin(th) + eqv[1]*Math.cos(th);
+  return {lat: Math.asin(Math.max(-1,Math.min(1,eqv[2])))/DEG, lon: Math.atan2(f1, f0)/DEG};
+}
+// Ley line: the track of points directly under a moon during its five closest days (noon on the 18th to noon on the 23rd of its month).
+// Each point has its time t, its width wMi (1 mile at the start and end of the window, widest at closest approach,
+// following the moon's apparent size) and an opacity a that fades the line over the last half-day at each end.
+// per is the point under the moon at closest approach.
+function leyTrack(m){
+  const dEdge = moonState(m, m.tp-2.5).d, wFull = dEdge/moonState(m, m.tp-2.0).d;
+  const pts=[]; for(let t=m.tp-2.5; t<=m.tp+2.5+1e-9; t+=0.008){ const s=moonState(m,t); const q=subPoint(eclToEq(s.u), t); q.t = t; q.wMi = dEdge/s.d; q.a = smooth(1, wFull, q.wMi); pts.push(q); }
+  const per = subPoint(eclToEq(moonState(m,m.tp).u), m.tp);
+  return {pts, per, wMax: dEdge/moonState(m,m.tp).d};
+}
 const UMBRA_LEN = R_PLANET*D_SUN/(R_SUN-R_PLANET);
-if (typeof module!=='undefined') module.exports={ECLIPSE_SEEN,shadowFactor,PASS_DAY,PERI_KM,makeOrbit,sunLon,MOONS,moonState,sunVec,eclToEq,frame,eqToLocal,altAz,YEAR,ECC,A_KM,orbitPos,DEG};
+if (typeof module!=='undefined') module.exports={ECLIPSE_SEEN,shadowFactor,PASS_DAY,PERI_KM,makeOrbit,sunLon,MOONS,moonState,sunVec,eclToEq,frame,eqToLocal,altAz,YEAR,ECC,A_KM,orbitPos,DEG,lst,subPoint,leyTrack,smooth,DIROLE_LAT,DIROLE_LON,toMapLon,R_PLANET};

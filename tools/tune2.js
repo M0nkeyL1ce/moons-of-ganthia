@@ -1,5 +1,5 @@
 const C=require('../src/core.js');
-const DEG=Math.PI/180, A=C.A_KM, LAT=40*DEG, cL=Math.cos(LAT), sL=Math.sin(LAT);
+const DEG=Math.PI/180, A=C.A_KM, LAT=C.DIROLE_LAT*DEG, cL=Math.cos(LAT), sL=Math.sin(LAT);
 function track(k, rp, inc, sgn, step){
   const e=1-rp/A, tp=40*k+C.PASS_DAY, lp=(270+0.9*tp)*DEG+Math.PI, P=[Math.cos(lp),Math.sin(lp),0], i=inc*DEG*sgn;
   const N=[Math.sin(i)*P[1],-Math.sin(i)*P[0],Math.cos(i)];
