@@ -28,6 +28,7 @@ def edition(text, dm):
 def fragment(dm):
     head, body = (edition((src/f).read_text(), dm) for f in ("head.html", "body.html"))
     script = ("<script>\n" + edition((src/"core.js").read_text(), dm) + "\n"
+              + (src/"places.js").read_text() + "\n"
               + edition((src/"app.js").read_text(), dm) + "\n</script>\n")
     return head, body, script
 

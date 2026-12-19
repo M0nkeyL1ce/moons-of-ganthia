@@ -25,7 +25,7 @@ function inUnits(km){ return state.units === 'mi' ? km/KM_PER_MI : km; }
 function equatorYaw(lat){ return (lat < 0 ? 0 : 180)*DEG; }
 const state = {
   // opens facing the equator (south, from Dirole), at life size for the screen (set at the first layout; 45° until then)
-  view:'sky', t: 40*2 + PASS_DAY, lat: DIROLE_LAT, yaw: equatorYaw(DIROLE_LAT), pitch: 8*DEG, fov: 45*DEG,
+  view:'sky', t: 40*2 + PASS_DAY, lat: DIROLE_LAT, lon: 0, place: 'Dirole', yaw: equatorYaw(DIROLE_LAT), pitch: 8*DEG, fov: 45*DEG,
   mode: 'year', playing: !reduceMotion, speedX: {night:43, year:speedPos('year', 1)}, reverse: false, units: savedUnits(),   // night by night opens at 1 night/s
   size: 'true', fixedHour: 0, dayAcc: 40*2 + PASS_DAY,
   orb: {az: -60*DEG, el: 28*DEG, dist: 11},
@@ -166,7 +166,7 @@ function drawHalo(g, x, y, Rp, m, frac, shadow, d, night){
 // ---------- scene (shared by all views) ----------
 let lastScene = null;
 function computeScene(){
-  const t = state.t, F = frame(t, state.lat);
+  const t = state.t, F = frame(t, state.lat, state.lon);
   const S = sunVec(t), sunL = eqToLocal(eclToEq(S), F), sunAA = altAz(sunL);
   const bodies = [];
   MOONS.forEach((m,k)=>{
@@ -606,7 +606,7 @@ function drawMap(sc){
   ctx.beginPath(); ctx.moveTo(dr.x, dr.y-7); ctx.lineTo(dr.x+6, dr.y); ctx.lineTo(dr.x, dr.y+7); ctx.lineTo(dr.x-6, dr.y); ctx.closePath(); ctx.fill(); ctx.stroke();
   ctx.font='400 15px "IM Fell English SC", Georgia, serif'; ctx.textAlign='left'; ctx.textBaseline='middle';
   ctx.fillStyle='rgba(5,7,13,.75)'; ctx.fillText('Dirole', dr.x+11, dr.y-9); ctx.fillStyle='#ebe5d4'; ctx.fillText('Dirole', dr.x+10, dr.y-10);
-  if(state.lat !== DIROLE_LAT){ const ob = m2s(state.lat, 0); ctx.strokeStyle='#d6b26a'; ctx.lineWidth=1.5; ctx.beginPath(); ctx.moveTo(ob.x-6,ob.y); ctx.lineTo(ob.x+6,ob.y); ctx.moveTo(ob.x,ob.y-6); ctx.lineTo(ob.x,ob.y+6); ctx.stroke(); ctx.font='500 10px "IBM Plex Mono", monospace'; ctx.fillStyle='#d6b26a'; ctx.fillText('observer', ob.x+9, ob.y); }
+  if(!atDirole()){ const ob = m2s(state.lat, state.lon); ctx.strokeStyle='#d6b26a'; ctx.lineWidth=1.5; ctx.beginPath(); ctx.moveTo(ob.x-6,ob.y); ctx.lineTo(ob.x+6,ob.y); ctx.moveTo(ob.x,ob.y-6); ctx.lineTo(ob.x,ob.y+6); ctx.stroke(); ctx.font='500 10px "IBM Plex Mono", monospace'; ctx.fillStyle='#d6b26a'; ctx.fillText(state.place || 'observer', ob.x+9, ob.y); }
   ctx.restore();
   ctx.strokeStyle='rgba(235,229,212,0.25)'; ctx.lineWidth=1; ctx.strokeRect(x+.5,y+.5,w-1,h-1);
   // axis labels
@@ -731,7 +731,7 @@ function drawGlobe(sc){
     ctx.beginPath(); ctx.moveTo(dq.x, dq.y-7); ctx.lineTo(dq.x+6, dq.y); ctx.lineTo(dq.x, dq.y+7); ctx.lineTo(dq.x-6, dq.y); ctx.closePath(); ctx.fill(); ctx.stroke();
     ctx.font='400 16px "IM Fell English SC", Georgia, serif'; ctx.fillStyle='rgba(5,7,13,.8)'; ctx.fillText('Dirole', dq.x+11, dq.y-9); ctx.fillStyle='#ebe5d4'; ctx.fillText('Dirole', dq.x+10, dq.y-10);
   }
-  if(state.lat !== DIROLE_LAT){ const ob = gproj(llVec(state.lat,0)); if(ob.z>0){ ctx.strokeStyle='#d6b26a'; ctx.lineWidth=1.5; ctx.beginPath(); ctx.moveTo(ob.x-6,ob.y); ctx.lineTo(ob.x+6,ob.y); ctx.moveTo(ob.x,ob.y-6); ctx.lineTo(ob.x,ob.y+6); ctx.stroke(); ctx.font='500 10px "IBM Plex Mono", monospace'; ctx.fillStyle='#d6b26a'; ctx.fillText('observer', ob.x+9, ob.y); } }
+  if(!atDirole()){ const ob = gproj(llVec(state.lat, state.lon)); if(ob.z>0){ ctx.strokeStyle='#d6b26a'; ctx.lineWidth=1.5; ctx.beginPath(); ctx.moveTo(ob.x-6,ob.y); ctx.lineTo(ob.x+6,ob.y); ctx.moveTo(ob.x,ob.y-6); ctx.lineTo(ob.x,ob.y+6); ctx.stroke(); ctx.font='500 10px "IBM Plex Mono", monospace'; ctx.fillStyle='#d6b26a'; ctx.fillText(state.place || 'observer', ob.x+9, ob.y); } }
   ctx.strokeStyle='rgba(235,229,212,0.25)'; ctx.lineWidth=1; ctx.beginPath(); ctx.arc(cx,cy,R,0,Math.PI*2); ctx.stroke();
   ctx.font='500 10px "IBM Plex Mono", monospace'; ctx.textAlign='center'; ctx.textBaseline='top'; ctx.fillStyle='rgba(162,156,176,0.8)';
   const cap = state.mapFocus ? `Showing the ${state.mapFocus[0].toUpperCase()+state.mapFocus.slice(1)} ley line · click it in the list again to show all` : `Drag to turn · scroll to zoom · line width follows the moon’s apparent size (${state.units === 'mi' ? '1 mile at the ends, about 1.9 miles' : '1.6 km at the ends, about 3.1 km'} at closest; drawn enlarged) · click a moon in the list to isolate its line`;
@@ -795,6 +795,7 @@ function ordinal(n){ const s=['th','st','nd','rd'], v=n%100; return n + (s[(v-20
 function dateParts(t){ const d = Math.floor(t), mi = Math.floor(d/40), day = d%40 + 1; return {mi, day, doy:d+1}; }
 function clock(t){ const h = (t - Math.floor(t))*24; let H = Math.floor(h), M = Math.round((h-H)*60); if(M===60){M=0;H=(H+1)%24;} const ap = H<12?'AM':'PM', h12 = (H%12)||12; return `${h12}:${String(M).padStart(2,'0')} ${ap}`; }
 function facing(yawRad){ const n=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW']; const a=((yawRad/DEG)%360+360)%360; return n[Math.round(a/22.5)%16]; }
+function atDirole(){ return state.lat === DIROLE_LAT && state.lon === 0; }
 function latStr(v){ return v===0 ? '0°' : `${Number.isInteger(v) ? Math.abs(v) : Math.abs(v).toFixed(1)}°${v>0?'N':'S'}`; }
 function fmtDist(km){ const d = inUnits(km), u = state.units; return d >= 1e7 ? `${(d/1e6).toFixed(0)}M ${u}` : d >= 1e6 ? `${(d/1e6).toFixed(2)}M ${u}` : `${Math.round(d/1e3)}k ${u}`; }
 
@@ -820,7 +821,7 @@ const KICKERS = {sky:'The sky over Ganthia', orrery:'The moons in their orbits',
 function updateText(sc){
   const dp = dateParts(sc.t);
   const title = `${ordinal(dp.day)} of ${MOONS[dp.mi].month}`;
-  const sub = state.view==='sky' ? `${clock(sc.t)} · ${state.year} CR · ${latStr(state.lat)} · facing ${facing(state.yaw)}` : `${clock(sc.t)} at Dirole · ${state.year} CR · day ${dp.doy} of 400`;
+  const sub = state.view==='sky' ? `${atDirole() ? clock(sc.t) : `${clock(sc.t + state.lon/360)} ${state.place ? 'at ' + state.place : 'local'} (${clock(sc.t)} Dirole)`} · ${state.year} CR · ${latStr(state.lat)} · facing ${facing(state.yaw)}` : `${clock(sc.t)} at Dirole · ${state.year} CR · day ${dp.doy} of 400`;
   if(title!==lastTitle){ $('dateTitle').textContent = title; lastTitle = title; }
   if(sub!==lastSub){ $('dateSub').textContent = sub; lastSub = sub; }
   $('kicker').textContent = KICKERS[state.view];
@@ -912,7 +913,20 @@ $('year').addEventListener('change', e=>{ e.target.value = state.year; });
 $('day').addEventListener('input', e=>setDate(dateParts(state.t).mi, +e.target.value));
 $('hour').addEventListener('input', e=>{ const h = +e.target.value % 24; state.fixedHour = h; state.t = Math.floor(state.t) + h/24; lastTextT = -1; requestDraw(); });
 // crossing the equator turns the view to face it from the new hemisphere
-$('lat').addEventListener('input', e=>{ const was = state.lat; state.lat = +e.target.value; if((was < 0) !== (state.lat < 0)) state.yaw = equatorYaw(state.lat); $('latOut').textContent = latStr(state.lat); requestDraw(); });
+function setObserver(lat, lon, place){
+  const was = state.lat; state.lat = lat; state.lon = lon; state.place = place;
+  if((was < 0) !== (lat < 0)) state.yaw = equatorYaw(lat);
+  $('latOut').textContent = latStr(lat); $('lat').value = Math.round(lat); $('place').value = place || '';
+  lastTextT = -1; requestDraw();
+}
+// the place picker: MapMaker's settlements, grouped by kind; the Lat slider alone keeps the longitude and drops the name
+{ const sel = $('place'), KIND = {capital:'Capitals', city:'Cities', town:'Towns', village:'Villages'}, groups = {};
+  PLACES.forEach(p=>{ const g = groups[p.type] || (groups[p.type] = sel.appendChild(Object.assign(document.createElement('optgroup'), {label: KIND[p.type]})));
+    g.appendChild(Object.assign(document.createElement('option'), {value: p.name, textContent: p.name})); });
+  sel.value = state.place;
+  sel.addEventListener('change', ()=>{ const p = PLACES.find(q=>q.name === sel.value); if(p) setObserver(p.name === 'Dirole' ? DIROLE_LAT : p.lat, p.name === 'Dirole' ? 0 : fromMapLon(p.lon), p.name); });
+}
+$('lat').addEventListener('input', e=>setObserver(+e.target.value, state.lon, null));
 $('fov').addEventListener('input', e=>{ state.fov = +e.target.value*DEG; requestDraw(); });
 $('fovLife').addEventListener('click', ()=>{ state.fov = lifeSizeFov(); requestDraw(); });
 document.querySelectorAll('[data-size]').forEach(b=>b.addEventListener('click', ()=>{ state.size = b.dataset.size; document.querySelectorAll('[data-size]').forEach(x=>x.setAttribute('aria-pressed', x===b)); requestDraw(); }));

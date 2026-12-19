@@ -44,7 +44,9 @@ function lst(t){ return (90 + 360.9*t)*DEG; }
 // add DIROLE_LON for MapMaker's. Dirole's position is its point in MapMaker's master_data/settlements.geojson.
 const DIROLE_LAT = 41.474664, DIROLE_LON = 4.215117;
 function toMapLon(lon){ return ((lon + DIROLE_LON + 180) % 360 + 360) % 360 - 180; }
-function frame(t, latDeg){ const th=lst(t), ph=latDeg*DEG; return {ct:Math.cos(th), st:Math.sin(th), cp:Math.cos(ph), sp:Math.sin(ph)}; }
+function fromMapLon(lon){ return ((lon - DIROLE_LON + 180) % 360 + 360) % 360 - 180; }
+// lonDeg: the observer's longitude east of Dirole's meridian (0 = Dirole's)
+function frame(t, latDeg, lonDeg=0){ const th=lst(t)+lonDeg*DEG, ph=latDeg*DEG; return {ct:Math.cos(th), st:Math.sin(th), cp:Math.cos(ph), sp:Math.sin(ph)}; }
 // equatorial -> local [East, North, Up]
 function eqToLocal(v, F){
   const f0 = v[0]*F.ct + v[1]*F.st, f1 = -v[0]*F.st + v[1]*F.ct, f2 = v[2];
@@ -101,4 +103,4 @@ function leyTrack(m){
   return {pts, per, wMax: dEdge/moonState(m,m.tp).d};
 }
 const UMBRA_LEN = R_PLANET*D_SUN/(R_SUN-R_PLANET);
-if (typeof module!=='undefined') module.exports={ECLIPSE_SEEN,shadowFactor,PASS_DAY,PERI_KM,makeOrbit,sunLon,MOONS,moonState,sunVec,eclToEq,frame,eqToLocal,altAz,YEAR,ECC,A_KM,orbitPos,DEG,lst,subPoint,leyTrack,smooth,DIROLE_LAT,DIROLE_LON,toMapLon,R_PLANET};
+if (typeof module!=='undefined') module.exports={ECLIPSE_SEEN,shadowFactor,PASS_DAY,PERI_KM,makeOrbit,sunLon,MOONS,moonState,sunVec,eclToEq,frame,eqToLocal,altAz,YEAR,ECC,A_KM,orbitPos,DEG,lst,subPoint,leyTrack,smooth,DIROLE_LAT,DIROLE_LON,toMapLon,fromMapLon,R_PLANET};
