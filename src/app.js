@@ -54,63 +54,7 @@ const band = [];
 }
 function hill(azDeg){ const a = azDeg*DEG; return 1.3 + 0.9*Math.sin(3*a+.4) + 0.6*Math.sin(7*a+1.1) + 0.35*Math.sin(17*a+2) + 0.25*Math.sin(29*a); }
 
-/*@dm*/// Amber Moon: on a ~1,000-year orbit around the sun (semi-major axis 100× Ganthia's), modelled as a real orbit.
-// Solved so that (a) it was full, opposite the sun, when Sinclair saw it on the 39th of Greenmoon 9179, and
-// (b) on its natural path (no Moon Lure pulls) it passes 178,000 km from the planet's centre, directly over Dirole
-// (41.47°N, MapMaker's position) at 3:54 PM on the 40th of Violetmoon, just before sunset. Re-solve with tools/solve.js. Relative speed 31.4 km/s. Planet gravity is ignored
-// (it bends the path by well under a degree).
-const AMBER = { key:'amber', name:'Amber', month:'Fifthmoon', school:'1,000-year orbit', color:[255,150,50] };
-const AMBER_TC = 399.6628, AMBER_RP0 = 1.78e5, AMBER_SPEED = 31.440, AMBER_V = AMBER_SPEED*86400; // km per day
-const CONTACT_KM = R_PLANET + MOON_R;   // centres this close = the moons touch the ground
-// Moon Lure: the net lure total bends the pass inward. 0 = natural 178,000 km miss; 30 = grazing impact; above 30 = a deeper hit.
-function amberMiss(){ const L = state.lure; return L <= 30 ? CONTACT_KM + (AMBER_RP0 - CONTACT_KM)*(1 - L/30) : Math.max(0, CONTACT_KM*(1 - (L-30)/4)); }
-function amberImpactT(){ const m = amberMiss(); return m <= CONTACT_KM + 1e-6 ? AMBER_TC - Math.sqrt(Math.max(0, CONTACT_KM*CONTACT_KM - m*m))/AMBER_V : null; }
-const amberV = [0.15231991948923207, 0.9883312410962197, -1.868714809913795e-17];   // direction of travel relative to Ganthia (ecliptic frame)
-const amberB = [0.6375001374477498, -0.09825543677073684, 0.7641593053147308];   // Dirole's zenith at the moment of closest approach
-function amberT(t){ return t + (state.year - 9179)*YEAR; }        // the pass belongs to 9179; later years see it receding
-// sun-centred orbit, integrated once, stored as position relative to Ganthia every half day from 9179 day 0 to 9180 day 400
-const AMB_TAB = (()=>{
-  const DAYS = 86400, vp = 2*Math.PI*D_SUN/(YEAR*DAYS), GM = vp*vp*D_SUN;
-  const P = t=>{ const S=sunVec(t); return [-S[0]*D_SUN, -S[1]*D_SUN, -S[2]*D_SUN]; };
-  const Vp = t=>{ const th = sunLon(t)+Math.PI; return [-Math.sin(th)*vp, Math.cos(th)*vp, 0]; };
-  const acc = r=>{ const d=Math.hypot(r[0],r[1],r[2]), k=-GM/(d*d*d); return [r[0]*k, r[1]*k, r[2]*k]; };
-  const p0 = P(AMBER_TC), vP = Vp(AMBER_TC);
-  const r0 = [p0[0]+amberB[0]*AMBER_RP0, p0[1]+amberB[1]*AMBER_RP0, p0[2]+amberB[2]*AMBER_RP0];
-  const v0 = [vP[0]+amberV[0]*AMBER_SPEED, vP[1]+amberV[1]*AMBER_SPEED, vP[2]+amberV[2]*AMBER_SPEED];
-  const STEP = 0.5, N = 1600, tab = new Array(N+1);
-  function run(dir){
-    let r = r0.slice(), v = v0.slice(), t = AMBER_TC; const sub = 10, h = dir*STEP/sub*DAYS;
-    // first, step to the nearest grid time
-    const tg = dir>0 ? Math.ceil(t/STEP)*STEP : Math.floor(t/STEP)*STEP;
-    const rk = (dt)=>{ const a1=acc(r), r2=r.map((x,j)=>x+v[j]*dt/2), v2=v.map((x,j)=>x+a1[j]*dt/2), a2=acc(r2), r3=r.map((x,j)=>x+v2[j]*dt/2), v3=v.map((x,j)=>x+a2[j]*dt/2), a3=acc(r3), r4=r.map((x,j)=>x+v3[j]*dt), v4=v.map((x,j)=>x+a3[j]*dt), a4=acc(r4);
-      r = r.map((x,j)=>x+dt/6*(v[j]+2*v2[j]+2*v3[j]+v4[j])); v = v.map((x,j)=>x+dt/6*(a1[j]+2*a2[j]+2*a3[j]+a4[j])); };
-    rk((tg - t)*DAYS); t = tg;
-    while(t >= 0 && t <= N*STEP){ const i = Math.round(t/STEP), p = P(t); tab[i] = [r[0]-p[0], r[1]-p[1], r[2]-p[2]]; for(let k=0;k<sub;k++) rk(h); t += dir*STEP; }
-  }
-  run(-1); run(1);
-  return tab;
-})();
-function amberFar(tt){ const x = Math.max(0, Math.min(1600*0.5 - 1e-6, tt))/0.5, i = Math.floor(x), f = x - i, a = AMB_TAB[i], b = AMB_TAB[i+1]; return [a[0]+(b[0]-a[0])*f, a[1]+(b[1]-a[1])*f, a[2]+(b[2]-a[2])*f]; }
-function amberNear(tt){ const m = amberMiss(), dt = (tt - AMBER_TC)*AMBER_V; return [amberB[0]*m + amberV[0]*dt, amberB[1]*m + amberV[1]*dt, amberB[2]*m + amberV[2]*dt]; }
-// within 3 days of the pass a straight line is exact enough (and carries the Moon Lure offset); beyond 4 days use the orbit
-function amberPosAt(tt){ const g = Math.abs(tt - AMBER_TC); if(g <= 3) return amberNear(tt); if(g >= 4) return amberFar(tt);
-  const w = g - 3, n = amberNear(tt), f = amberFar(tt); return [n[0]+(f[0]-n[0])*w, n[1]+(f[1]-n[1])*w, n[2]+(f[2]-n[2])*w]; }
-function amberPos(t){ const ti = amberImpactT(), tt = amberT(t); return amberPosAt(ti !== null && tt > ti ? ti : tt); }
-function amberState(t){
-  const r = amberPos(t), d = Math.hypot(r[0],r[1],r[2]), u=[r[0]/d,r[1]/d,r[2]/d], S = sunVec(t), cosPhi = -dot(S,u);
-  const ti = amberImpactT();
-  return {r, d, u, cosPhi, frac:(1+cosPhi)/2, shadow:shadowFactor(r,S), impact: ti !== null && amberT(t) >= ti, tImpact: ti};
-}
-/*@end*/// apparent magnitude, scaled from Earth's full Moon (-12.7) at the same apparent size
-const ALBEDO = {black:.25, blue:.9, green:.9, gold:1.4, red:.8, silver:1.8, white:2.5, violet:.75/*@dm*/, amber:0.67/*@end*/};
-// apparent magnitude, scaled from Earth's full Moon (-12.7) at the same apparent size and albedo
-function moonMag(m, s){
-/*@dm*/  // sunlight falls off with the body's distance from the sun as well as its distance from Ganthia
-/*@end*/  let sunTerm = 0;
-/*@dm*/  if(m.key==='amber'){ const S = sunVec(state.t), h = [s.r[0]-S[0]*D_SUN, s.r[1]-S[1]*D_SUN, s.r[2]-S[2]*D_SUN]; sunTerm = 5*Math.log10(Math.hypot(h[0],h[1],h[2])/D_SUN); }
-/*@end*/  return -12.7 + 5*Math.log10(s.d/1.78e5) + sunTerm - 2.5*Math.log10(Math.max(0.005, s.frac*s.shadow*(ALBEDO[m.key]||1)));
-}
-/*@dm*/function amberMag(s){ return moonMag({key:'amber'}, s); }
+/*@dm*/function amberMag(s){ return moonMag({key:'amber'}, s, state.t); }
 /*@end*/// one brightness scale for stars and moons seen as points
 function pointR(mag){ return Math.max(0.5, Math.min(2.8, 0.45 + (6.5 - mag)*0.13)); }
 
@@ -174,7 +118,7 @@ function computeScene(){
     const s = moonState(m, t), L = eqToLocal(eclToEq(s.u), F);
     bodies.push({m, k, s, L, aa: altAz(L)});
   });
-/*@dm*/  { const s = amberState(t), L = eqToLocal(eclToEq(s.u), F); bodies.push({m:AMBER, k:4, s, L, aa:altAz(L), amber:true, hidden:!state.opt.amber || s.impact}); }
+/*@dm*/  { const s = amberState(t, state.year, state.lure), L = eqToLocal(eclToEq(s.u), F); bodies.push({m:AMBER, k:4, s, L, aa:altAz(L), amber:true, hidden:!state.opt.amber || s.impact}); }
 /*@end*/  let closest = null;
   // at midnight on the 1st two moons are the same distance; the moon the month is named for wins the tie
   const monthMoon = Math.floor((((t % YEAR) + YEAR) % YEAR)/40);
@@ -291,7 +235,7 @@ function drawSky(sc){
       if(p2) ang = Math.atan2(p2.y-p.y, p2.x-p.x); }
     if(Rp < 2.2){
       // too small to show a disc: a brilliant point whose size and glare follow its true brightness
-      const mg = moonMag(b.m, b.s), lim = lerp(6.5, -4.5, dayness), al = Math.max(0, Math.min(1, (lim - mg)/3));
+      const mg = moonMag(b.m, b.s, state.t), lim = lerp(6.5, -4.5, dayness), al = Math.max(0, Math.min(1, (lim - mg)/3));
       if(al > 0.02){
         const rr = pointR(mg), col = b.m.key==='black' ? b.m.rim : shade(eclipseColor(b.m.color, b.s.shadow), .25);
         if(mg < 0 && night > .2){ const gr2 = rr*(3 + Math.min(8, -mg)*0.9); const gl = ctx.createRadialGradient(p.x,p.y,0,p.x,p.y,gr2); gl.addColorStop(0, rgba(col,.4*al*night)); gl.addColorStop(1, rgba(col,0)); ctx.fillStyle=gl; ctx.beginPath(); ctx.arc(p.x,p.y,gr2,0,Math.PI*2); ctx.fill(); }
@@ -432,7 +376,7 @@ function oproj(p){
   return {x: ocam.cx + dot(v,ocam.right)*s, y: ocam.cy - dot(v,ocam.up)*s, s, z};
 }
 const orbitPaths = MOONS.map(m=>{ const pts=[]; for(let i=0;i<=240;i++){ const r = orbitPos(m, m.tp, m.tp + YEAR*i/240); pts.push([r[0]/U, r[1]/U, r[2]/U]); } return pts; });
-/*@dm*/function amberPath(){ const pts=[], ti = amberImpactT(); for(let t=397;t<=403;t+=0.02){ if(ti!==null && t>ti) break; const r=amberPosAt(t); pts.push([r[0]/U,r[1]/U,r[2]/U]); } return pts; }
+/*@dm*/function amberPath(){ const pts=[], ti = amberImpactT(state.lure); for(let t=397;t<=403;t+=0.02){ if(ti!==null && t>ti) break; const r=amberPosAt(t, state.lure); pts.push([r[0]/U,r[1]/U,r[2]/U]); } return pts; }
 /*@end*/function polyline3(pts, style, width, dash){
   ctx.strokeStyle = style; ctx.lineWidth = width; ctx.setLineDash(dash||[]);
   ctx.beginPath(); let pen=false;
@@ -739,9 +683,9 @@ function drawGlobe(sc){
 }
 
 /*@dm*/// ---------- Amber impact ----------
-function impactSite(s){ const ti = s.tImpact, r = amberPosAt(ti), d = Math.hypot(r[0],r[1],r[2]); return subPoint(eclToEq([r[0]/d,r[1]/d,r[2]/d]), ti); }
+function impactSite(s){ const ti = s.tImpact, r = amberPosAt(ti, state.lure), d = Math.hypot(r[0],r[1],r[2]); return subPoint(eclToEq([r[0]/d,r[1]/d,r[2]/d]), ti); }
 function drawImpact(sc){
-  const s = sc.amberImpact, since = amberT(sc.t) - s.tImpact;
+  const s = sc.amberImpact, since = amberT(sc.t, state.year) - s.tImpact;
   if(state.view==='sky' && since < 2){ ctx.fillStyle = `rgba(255,110,40,${0.45*Math.max(0,1-since/2)})`; ctx.fillRect(0,0,W,H); }
   const site = impactSite(s), dp = dateParts(s.tImpact % YEAR);
   const msg = `The Amber Moon strikes Ganthia · ${ordinal(dp.day)} of ${MOONS[dp.mi].month}, ${clock(s.tImpact)} · ${Math.abs(site.lat).toFixed(0)}°${site.lat>=0?'N':'S'}, ${Math.abs(site.lon).toFixed(0)}°${site.lon>=0?'E':'W'} of Dirole`;
@@ -933,7 +877,7 @@ document.querySelectorAll('[data-size]').forEach(b=>b.addEventListener('click', 
 [['optLabels','labels'],['optSun','sun'],['optGrid','grid']/*@dm*/,['optAmber','amber']/*@end*/].forEach(([id,k])=>$(id).addEventListener('change', e=>{ state.opt[k] = e.target.checked; /*@dm*/syncLure(); /*@end*/requestDraw(); }));
 /*@dm*/function syncLure(){
   $('lureCtl').hidden = !state.opt.amber;
-  const m = amberMiss(), L = state.lure;
+  const m = amberMiss(state.lure), L = state.lure;
   $('lureOut').textContent = L >= 30 ? `${L} · impact` : `${L} · misses by ${inUnits(m) >= 1e4 ? Math.round(inUnits(m)/1e3)+'k' : Math.round(inUnits(m))} ${state.units}`;
 }
 $('lure').addEventListener('input', e=>{ state.lure = +e.target.value; syncLure(); requestDraw(); });
@@ -957,7 +901,7 @@ function orbMinDist(){ return state.orbScale === 'accurate' ? 0.03 : 1.2; }
 document.querySelectorAll('[data-orbscale]').forEach(b=>b.addEventListener('click', ()=>{ state.orbScale = b.dataset.orbscale; document.querySelectorAll('[data-orbscale]').forEach(x=>x.setAttribute('aria-pressed', x===b)); state.orb.dist = Math.max(orbMinDist(), state.orb.dist); requestDraw(); }));
 const jump = $('jump');
 MOONS.forEach((m,k)=>{ if(!m.present) return; const o=document.createElement('option'); o.value=k; o.textContent=`${m.name}: midnight, ${ordinal(PASS_DAY + 1)} of ${m.month}`; jump.append(o); });
-/*@dm*/{ const o=document.createElement('option'); o.value='amber'; o.textContent='Amber: 2 PM, 40th of Violetmoon (overhead Dirole about 4 PM)'; jump.append(o); }
+/*@dm*/{ const o=document.createElement('option'); o.value='amber'; o.textContent='Amber: 2 PM, 40th of Violetmoon (overhead Dirole 3:54 PM)'; jump.append(o); }
 /*@end*/jump.addEventListener('change', ()=>{
   if(jump.value==='') return;
   setPlaying(false);   // land on the moment; at night-by-night speed it would be gone within a second

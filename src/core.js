@@ -2,7 +2,8 @@
 const DEG = Math.PI/180;
 const YEAR = 400, EPS = 23.4*DEG;
 const A_KM = 2.30e6, PERI_KM = 1.78e5, ECC = 1 - PERI_KM/A_KM, MOON_R = 806; // 1/10 the volume of Earth's Moon (1737 km × 0.1^(1/3))
-const R_PLANET = 6371, R_SUN = 696000, D_SUN = 1.5e8;
+// the planet's radius is MapMaker's world sphere: 69 miles to a degree (pipeline/earth/frame.py WORLD_R_MI), 6,362.4 km
+const R_PLANET = 69*180/Math.PI*1.609344, R_SUN = 696000, D_SUN = 1.5e8;
 const MOONS = [
   {key:'black',  name:'Black',  month:'Blackmoon',  school:'Necromancy',    color:[52,47,62],   rim:[160,140,205], inc:43.6471, sgn: 1, present:true},
   {key:'blue',   name:'Blue',   month:'Bluemoon',   school:'Transmutation', color:[86,148,240], inc:18, sgn:-1, present:true},
@@ -102,5 +103,61 @@ function leyTrack(m){
   const per = subPoint(eclToEq(moonState(m,m.tp).u), m.tp);
   return {pts, per, wMax: dEdge/moonState(m,m.tp).d};
 }
+/*@dm*/// Amber Moon: on a ~1,000-year orbit around the sun (semi-major axis 100× Ganthia's), modelled as a real orbit.
+// Solved so that (a) it was full, opposite the sun, when Sinclair saw it on the 39th of Greenmoon 9179, and
+// (b) on its natural path (no Moon Lure pulls) it passes 178,000 km from the planet's centre, directly over Dirole
+// (41.47°N, MapMaker's position) at 3:54 PM on the 40th of Violetmoon, just before sunset. Re-solve with tools/solve.js. Relative speed 31.4 km/s. Planet gravity is ignored
+// (it bends the path by well under a degree).
+const AMBER = { key:'amber', name:'Amber', month:'Fifthmoon', school:'1,000-year orbit', color:[255,150,50] };
+const AMBER_TC = 399.6628, AMBER_RP0 = 1.78e5, AMBER_SPEED = 31.440, AMBER_V = AMBER_SPEED*86400; // km per day
+const CONTACT_KM = R_PLANET + MOON_R;   // centres this close = the moons touch the ground
+// Moon Lure: the net lure total bends the pass inward. 0 = natural 178,000 km miss; 30 = grazing impact; above 30 = a deeper hit.
+function amberMiss(L){ return L <= 30 ? CONTACT_KM + (AMBER_RP0 - CONTACT_KM)*(1 - L/30) : Math.max(0, CONTACT_KM*(1 - (L-30)/4)); }
+function amberImpactT(lure){ const m = amberMiss(lure); return m <= CONTACT_KM + 1e-6 ? AMBER_TC - Math.sqrt(Math.max(0, CONTACT_KM*CONTACT_KM - m*m))/AMBER_V : null; }
+const amberV = [0.15231991948923207, 0.9883312410962197, -1.868714809913795e-17];   // direction of travel relative to Ganthia (ecliptic frame)
+const amberB = [0.6375001374477498, -0.09825543677073684, 0.7641593053147308];   // Dirole's zenith at the moment of closest approach
+function amberT(t, year){ return t + (year - 9179)*YEAR; }        // the pass belongs to 9179; later years see it receding
+// sun-centred orbit, integrated once, stored as position relative to Ganthia every half day from 9179 day 0 to 9180 day 400
+const AMB_TAB = (()=>{
+  const DAYS = 86400, vp = 2*Math.PI*D_SUN/(YEAR*DAYS), GM = vp*vp*D_SUN;
+  const P = t=>{ const S=sunVec(t); return [-S[0]*D_SUN, -S[1]*D_SUN, -S[2]*D_SUN]; };
+  const Vp = t=>{ const th = sunLon(t)+Math.PI; return [-Math.sin(th)*vp, Math.cos(th)*vp, 0]; };
+  const acc = r=>{ const d=Math.hypot(r[0],r[1],r[2]), k=-GM/(d*d*d); return [r[0]*k, r[1]*k, r[2]*k]; };
+  const p0 = P(AMBER_TC), vP = Vp(AMBER_TC);
+  const r0 = [p0[0]+amberB[0]*AMBER_RP0, p0[1]+amberB[1]*AMBER_RP0, p0[2]+amberB[2]*AMBER_RP0];
+  const v0 = [vP[0]+amberV[0]*AMBER_SPEED, vP[1]+amberV[1]*AMBER_SPEED, vP[2]+amberV[2]*AMBER_SPEED];
+  const STEP = 0.5, N = 1600, tab = new Array(N+1);
+  function run(dir){
+    let r = r0.slice(), v = v0.slice(), t = AMBER_TC; const sub = 10, h = dir*STEP/sub*DAYS;
+    // first, step to the nearest grid time
+    const tg = dir>0 ? Math.ceil(t/STEP)*STEP : Math.floor(t/STEP)*STEP;
+    const rk = (dt)=>{ const a1=acc(r), r2=r.map((x,j)=>x+v[j]*dt/2), v2=v.map((x,j)=>x+a1[j]*dt/2), a2=acc(r2), r3=r.map((x,j)=>x+v2[j]*dt/2), v3=v.map((x,j)=>x+a2[j]*dt/2), a3=acc(r3), r4=r.map((x,j)=>x+v3[j]*dt), v4=v.map((x,j)=>x+a3[j]*dt), a4=acc(r4);
+      r = r.map((x,j)=>x+dt/6*(v[j]+2*v2[j]+2*v3[j]+v4[j])); v = v.map((x,j)=>x+dt/6*(a1[j]+2*a2[j]+2*a3[j]+a4[j])); };
+    rk((tg - t)*DAYS); t = tg;
+    while(t >= 0 && t <= N*STEP){ const i = Math.round(t/STEP), p = P(t); tab[i] = [r[0]-p[0], r[1]-p[1], r[2]-p[2]]; for(let k=0;k<sub;k++) rk(h); t += dir*STEP; }
+  }
+  run(-1); run(1);
+  return tab;
+})();
+function amberFar(tt){ const x = Math.max(0, Math.min(1600*0.5 - 1e-6, tt))/0.5, i = Math.floor(x), f = x - i, a = AMB_TAB[i], b = AMB_TAB[i+1]; return [a[0]+(b[0]-a[0])*f, a[1]+(b[1]-a[1])*f, a[2]+(b[2]-a[2])*f]; }
+function amberNear(tt, lure){ const m = amberMiss(lure), dt = (tt - AMBER_TC)*AMBER_V; return [amberB[0]*m + amberV[0]*dt, amberB[1]*m + amberV[1]*dt, amberB[2]*m + amberV[2]*dt]; }
+// within 3 days of the pass a straight line is exact enough (and carries the Moon Lure offset); beyond 4 days use the orbit
+function amberPosAt(tt, lure=0){ const g = Math.abs(tt - AMBER_TC); if(g <= 3) return amberNear(tt, lure); if(g >= 4) return amberFar(tt);
+  const w = g - 3, n = amberNear(tt, lure), f = amberFar(tt); return [n[0]+(f[0]-n[0])*w, n[1]+(f[1]-n[1])*w, n[2]+(f[2]-n[2])*w]; }
+function amberPos(t, year, lure){ const ti = amberImpactT(lure), tt = amberT(t, year); return amberPosAt(ti !== null && tt > ti ? ti : tt, lure); }
+// year: the calendar year (the pass is in 9179); lure: the net Moon Lure total
+function amberState(t, year=9179, lure=0){
+  const r = amberPos(t, year, lure), d = Math.hypot(r[0],r[1],r[2]), u=[r[0]/d,r[1]/d,r[2]/d], S = sunVec(t), cosPhi = -dot(S,u);
+  const ti = amberImpactT(lure);
+  return {r, d, u, cosPhi, frac:(1+cosPhi)/2, shadow:shadowFactor(r,S), impact: ti !== null && amberT(t, year) >= ti, tImpact: ti};
+}
+/*@end*/// apparent magnitude, scaled from Earth's full Moon (-12.7) at the same apparent size and albedo
+const ALBEDO = {black:.25, blue:.9, green:.9, gold:1.4, red:.8, silver:1.8, white:2.5, violet:.75/*@dm*/, amber:0.67/*@end*/};
+function moonMag(m, s, t){
+/*@dm*/  // sunlight falls off with the body's distance from the sun as well as its distance from Ganthia
+/*@end*/  let sunTerm = 0;
+/*@dm*/  if(m.key==='amber'){ const S = sunVec(t), h = [s.r[0]-S[0]*D_SUN, s.r[1]-S[1]*D_SUN, s.r[2]-S[2]*D_SUN]; sunTerm = 5*Math.log10(Math.hypot(h[0],h[1],h[2])/D_SUN); }
+/*@end*/  return -12.7 + 5*Math.log10(s.d/1.78e5) + sunTerm - 2.5*Math.log10(Math.max(0.005, s.frac*s.shadow*(ALBEDO[m.key]||1)));
+}
 const UMBRA_LEN = R_PLANET*D_SUN/(R_SUN-R_PLANET);
-if (typeof module!=='undefined') module.exports={ECLIPSE_SEEN,shadowFactor,PASS_DAY,PERI_KM,makeOrbit,sunLon,MOONS,moonState,sunVec,eclToEq,frame,eqToLocal,altAz,YEAR,ECC,A_KM,orbitPos,DEG,lst,subPoint,leyTrack,smooth,DIROLE_LAT,DIROLE_LON,toMapLon,fromMapLon,R_PLANET};
+if (typeof module!=='undefined') module.exports={/*@dm*/AMBER,AMBER_TC,AMBER_SPEED,CONTACT_KM,amberMiss,amberImpactT,amberPosAt,amberPos,amberState,/*@end*/moonMag,ALBEDO,ECLIPSE_SEEN,shadowFactor,PASS_DAY,PERI_KM,makeOrbit,sunLon,MOONS,moonState,sunVec,eclToEq,frame,eqToLocal,altAz,YEAR,ECC,A_KM,orbitPos,DEG,lst,subPoint,leyTrack,smooth,DIROLE_LAT,DIROLE_LON,toMapLon,fromMapLon,R_PLANET};
