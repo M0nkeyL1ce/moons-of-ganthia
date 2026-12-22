@@ -20,7 +20,7 @@ src = root / "src"
 MARK = re.compile(r"(?:/\*|<!--)@dm(?:\*/|-->)(.*?)(?:/\*|<!--)@end(?:\*/|-->)", re.S)
 PLAYER = re.compile(r"/\*@player (.*?)\*/", re.S)
 # words that must never reach the player edition
-LEAKS = ("amber", "lure", "sinclair", "impact", "@dm", "@player", "@end")
+LEAKS = ("amber", "lure", "sinclair", "impact", "chronomancy", "@dm", "@player", "@end")
 
 def edition(text, dm):
     text = MARK.sub(lambda m: m.group(1) if dm else "", text)
