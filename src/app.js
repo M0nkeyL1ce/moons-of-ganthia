@@ -30,7 +30,7 @@ const state = {
   size: 'true', fixedHour: 0, dayAcc: 40*2 + PASS_DAY,
   orb: {az: -60*DEG, el: 28*DEG, dist: 11},
   mapShift: 0, mapImg: null, mapFocus: null, mapMode: 'globe', followOn: false, follow: null, lastAim: null, /*@dm*/lure: 0, /*@end*/year: 9179, orbScale: 'enlarged',
-  opt: {labels:true, sun:true, grid:false/*@dm*/, amber:false/*@end*/}
+  opt: {labels:true, sun:true, grid:false, power:false/*@dm*/, amber:false/*@end*/}
 };
 
 // ---------- deterministic star field ----------
@@ -481,9 +481,43 @@ function strokeSegs(sp, col, alphaMul, pxPerMile){
 }
 function drawLey(k, m, sp, base, dim, backSp){
   const col = labelColor(m);
+  if(state.opt.power){ base *= .5; dim *= .45; }   // let the heat map show through
   if(backSp) strokeSegs(backSp, col, .16*dim, base*.6);
   if(m.key==='black'){ strokeSegs(sp, m.rim, .9*dim, base+2.5/1.3); strokeSegs(sp, [12,10,16], dim, base); }
   else strokeSegs(sp, col, .9*dim, base);
+}
+// ---- ley power (core.js) as a heat map ----
+// The grid is half a degree a cell, about 35 miles, so the picture rounds the peaks off by that much; powerAt is exact.
+// Colors run on a log scale: 10^-5.5 is far from every line, 10^-2.3 where lines cross. The color stops are MapMaker's.
+const PW = 720, PH = 360, PLO = -5.5, PHI = -2.3;
+const PSTOPS = [[0,[22,10,48]],[.3,[60,20,110]],[.55,[140,40,160]],[.75,[235,90,70]],[.9,[250,190,60]],[1,[255,250,220]]];
+const powerLut = Array.from({length:256}, (_,i)=>{ const x = i/255, k = Math.max(1, PSTOPS.findIndex(s=>s[0] >= x)), [x0,a] = PSTOPS[k-1], [x1,b] = PSTOPS[k], f = (x-x0)/(x1-x0); return a.map((v,c)=>Math.round(v + (b[c]-v)*f)); });
+const leyArcSets = leyLines.map((L,k)=>MOONS[k].present ? leyArcs(L) : null);
+let powerGrids = null; const power = {key:undefined, x:null, img:null};   // the grids are made once, the first time the layer is shown
+function powerLines(focus){ const one = leyArcSets.filter((a,k)=>a && MOONS[k].key === focus); return one.length ? one : leyArcSets.filter(Boolean); }
+function powerAt(lat, lon, focus){ const p = llUnit(lat, lon); return powerLines(focus).reduce((s,a)=>s + leyLinePower(a, p), 0); }
+function powerMap(focus){
+  if(power.x && power.key === focus) return power;
+  if(!powerGrids) powerGrids = new Map(leyArcSets.filter(Boolean).map(a=>[a, leyGrid(a, PW, PH, 35)]));
+  const gs = powerLines(focus).map(a=>powerGrids.get(a)), x = new Float32Array(PW*PH), im = new ImageData(PW, PH);
+  for(let i=0;i<x.length;i++){ let s = 0; for(const g of gs) s += g[i];
+    x[i] = Math.max(0, Math.min(1, (Math.log10(s + 1e-12) - PLO)/(PHI - PLO)))*255;
+    const c = powerLut[Math.round(x[i])]; im.data.set([c[0], c[1], c[2], 255], i*4); }
+  const cv = document.createElement('canvas'); cv.width = PW; cv.height = PH; cv.getContext('2d').putImageData(im, 0, 0);
+  return Object.assign(power, {key:focus, x, img:cv});
+}
+// the color at a place, smoothed between cells
+function powerColor(x, lat, lon){
+  const u = (((lon + 180)/360 % 1 + 1) % 1)*PW - .5, v = Math.max(0, Math.min(PH-1, (90-lat)/180*PH - .5));
+  const i = Math.floor(u), j = Math.min(PH-2, Math.floor(v)), fu = u-i, fv = v-j, a = (i+PW)%PW, b = (i+1)%PW, r = j*PW;
+  return powerLut[Math.round((x[r+a]*(1-fu) + x[r+b]*fu)*(1-fv) + (x[r+PW+a]*(1-fu) + x[r+PW+b]*fu)*fv)];
+}
+$('powerBar').style.background = `linear-gradient(90deg, ${PSTOPS.map(([x,c])=>`rgb(${c}) ${x*100}%`).join(', ')})`;
+function powerCaption(){ return `${state.mapFocus && powerLines(state.mapFocus).length === 1 ? 'Power of this line alone' : 'Ley power of all lines'} · 1 = a mile from a mile-wide line at full strength`; }
+function syncPowerKey(){
+  $('powerKey').hidden = !state.opt.power; if(!state.opt.power || state.view !== 'map') return;
+  const p = powerAt(state.lat, state.lon, state.mapFocus), txt = `${state.place || 'observer'} ${p >= .01 ? p.toFixed(2) : '< 0.01'}`;
+  if($('powerOut').textContent !== txt) $('powerOut').textContent = txt;
 }
 let mapRect = {x:0,y:0,w:0,h:0};
 const nightBuf = document.createElement('canvas'); nightBuf.width=180; nightBuf.height=90; const nctx = nightBuf.getContext('2d'); const nimg = nctx.createImageData(180,90);
@@ -519,6 +553,7 @@ function drawMap(sc){
     for(let i=0;i<180;i++){ const lo=(-180+(i+.5)*2)*DEG; const c = cl*Math.cos(lo)*ss[0]+cl*Math.sin(lo)*ss[1]+sl*ss[2];
       const a = smooth(0.1, -0.12, c)*0.55; D[p++]=2; D[p++]=3; D[p++]=10; D[p++]=a*255; } }
   nctx.putImageData(nimg,0,0); ctx.imageSmoothingEnabled = true; ctx.drawImage(nightBuf, x, y, w, h);
+  if(state.opt.power){ ctx.globalAlpha = state.mapImg ? .7 : .9; ctx.drawImage(powerMap(state.mapFocus).img, x, y, w, h); ctx.globalAlpha = 1; }
   // graticule
   ctx.lineWidth = 1;
   for(let lo=-180; lo<=180; lo+=30){ const a=m2s(0,lo); ctx.strokeStyle = lo===0 ? 'rgba(214,178,106,0.35)' : 'rgba(235,229,212,0.10)'; ctx.beginPath(); ctx.moveTo(a.x,y); ctx.lineTo(a.x,y+h); ctx.stroke(); }
@@ -564,7 +599,7 @@ function drawMap(sc){
   ctx.textAlign='right'; ctx.textBaseline='middle';
   for(let la=-60; la<=60; la+=30){ const a=m2s(la,0); if(x > 40) ctx.fillText(la===0?'0°':`${Math.abs(la)}°${la>0?'N':'S'}`, x-5, a.y); }
   ctx.textAlign='left'; ctx.textBaseline='top'; ctx.fillStyle='rgba(162,156,176,0.75)';
-  ctx.fillText(state.mapFocus ? `Showing the ${state.mapFocus[0].toUpperCase()+state.mapFocus.slice(1)} ley line · click it in the list again to show all` : 'Ley lines: ground path under each moon, 18th–23rd of its month · dot = under it at closest · rings = under each moon now · click a moon in the list to isolate its line', x, y+h+18);
+  ctx.fillText(state.opt.power ? powerCaption() : state.mapFocus ? `Showing the ${state.mapFocus[0].toUpperCase()+state.mapFocus.slice(1)} ley line · click it in the list again to show all` : 'Ley lines: ground path under each moon, 18th–23rd of its month · dot = under it at closest · rings = under each moon now · click a moon in the list to isolate its line', x, y+h+18);
 }
 
 // =================== GLOBE (ley lines on a rotatable planet) ===================
@@ -616,7 +651,7 @@ function drawGlobe(sc){
   // render the sphere surface at reduced resolution
   const res = Math.max(80, Math.min(560, Math.round(2*R/ (R>300?1.6:1.2))));
   if(gbuf.width!==res){ gbuf.width=res; gbuf.height=res; gimg = gctx.createImageData(res,res); }
-  const D = gimg.data, sh = state.mapShift; let p = 0;
+  const D = gimg.data, sh = state.mapShift, heat = state.opt.power ? powerMap(state.mapFocus).x : null, ha = tex ? .7 : .9; let p = 0;
   const c=globe.c, e=globe.e, n=globe.n;
   for(let j=0;j<res;j++){
     const Y = 1 - 2*(j+.5)/res;
@@ -625,18 +660,20 @@ function drawGlobe(sc){
       if(r2 > 1){ D[p++]=0; D[p++]=0; D[p++]=0; D[p++]=0; continue; }
       const Z = Math.sqrt(1-r2);
       const v0 = X*e[0]+Y*n[0]+Z*c[0], v1 = X*e[1]+Y*n[1]+Z*c[1], v2 = X*e[2]+Y*n[2]+Z*c[2];
-      let r, g, b;
+      let r, g, b, lon, lat;
+      if(tex || heat){ lon = Math.atan2(v1,v0)/DEG; lat = Math.asin(v2)/DEG; }
       if(tex){
-        const lon = Math.atan2(v1,v0)/DEG, lat = Math.asin(v2)/DEG;
         let u = ((lon - sh + 180)/360) % 1; if(u<0) u+=1;
         const ti = ((Math.min(tex.h-1, Math.floor((90-lat)/180*tex.h)))*tex.w + Math.floor(u*tex.w))*4;
         r = tex.data[ti]; g = tex.data[ti+1]; b = tex.data[ti+2];
       } else {
-        const lat = v2; r = 30 + 14*lat*lat; g = 62 + 10*lat*lat; b = 104 - 8*lat*lat;
+        r = 30 + 14*v2*v2; g = 62 + 10*v2*v2; b = 104 - 8*v2*v2;
       }
       const day = smooth(-0.08, 0.1, v0*sv[0]+v1*sv[1]+v2*sv[2]);
       const lit = (0.28 + 0.72*day) * (0.55 + 0.45*Z);
-      D[p++] = r*lit; D[p++] = g*lit; D[p++] = b*lit*(day<.5 ? 1.08 : 1); D[p++] = 255;
+      r *= lit; g *= lit; b *= lit*(day<.5 ? 1.08 : 1);
+      if(heat){ const h = powerColor(heat, lat, lon); r += (h[0]-r)*ha; g += (h[1]-g)*ha; b += (h[2]-b)*ha; }   // over the night shading, so a color means the same power day or night
+      D[p++] = r; D[p++] = g; D[p++] = b; D[p++] = 255;
     }
   }
   gctx.putImageData(gimg,0,0);
@@ -681,7 +718,7 @@ function drawGlobe(sc){
   if(!atDirole()){ const ob = gproj(llVec(state.lat, state.lon)); if(ob.z>0){ ctx.strokeStyle='#d6b26a'; ctx.lineWidth=1.5; ctx.beginPath(); ctx.moveTo(ob.x-6,ob.y); ctx.lineTo(ob.x+6,ob.y); ctx.moveTo(ob.x,ob.y-6); ctx.lineTo(ob.x,ob.y+6); ctx.stroke(); ctx.font='500 10px "IBM Plex Mono", monospace'; ctx.fillStyle='#d6b26a'; ctx.fillText(state.place || 'observer', ob.x+9, ob.y); } }
   ctx.strokeStyle='rgba(235,229,212,0.25)'; ctx.lineWidth=1; ctx.beginPath(); ctx.arc(cx,cy,R,0,Math.PI*2); ctx.stroke();
   ctx.font='500 10px "IBM Plex Mono", monospace'; ctx.textAlign='center'; ctx.textBaseline='top'; ctx.fillStyle='rgba(162,156,176,0.8)';
-  const cap = state.mapFocus ? `Showing the ${state.mapFocus[0].toUpperCase()+state.mapFocus.slice(1)} ley line · click it in the list again to show all` : `Drag to turn · scroll to zoom · line width follows the moon’s apparent size (${state.units === 'mi' ? '1 mile at the ends, about 1.9 miles' : '1.6 km at the ends, about 3.1 km'} at closest; drawn enlarged) · click a moon in the list to isolate its line`;
+  const cap = state.opt.power ? powerCaption() : state.mapFocus ? `Showing the ${state.mapFocus[0].toUpperCase()+state.mapFocus.slice(1)} ley line · click it in the list again to show all` : `Drag to turn · scroll to zoom · line width follows the moon’s apparent size (${state.units === 'mi' ? '1 mile at the ends, about 1.9 miles' : '1.6 km at the ends, about 3.1 km'} at closest; drawn enlarged) · click a moon in the list to isolate its line`;
   ctx.fillText(cap, cx, Math.min(lay.bottom + 10, cy + R + 14));
 }
 
@@ -877,7 +914,8 @@ $('lat').addEventListener('input', e=>setObserver(+e.target.value, state.lon, nu
 $('fov').addEventListener('input', e=>{ state.fov = +e.target.value*DEG; requestDraw(); });
 $('fovLife').addEventListener('click', ()=>{ state.fov = lifeSizeFov(); requestDraw(); });
 document.querySelectorAll('[data-size]').forEach(b=>b.addEventListener('click', ()=>{ state.size = b.dataset.size; document.querySelectorAll('[data-size]').forEach(x=>x.setAttribute('aria-pressed', x===b)); requestDraw(); }));
-[['optLabels','labels'],['optSun','sun'],['optGrid','grid']/*@dm*/,['optAmber','amber']/*@end*/].forEach(([id,k])=>$(id).addEventListener('change', e=>{ state.opt[k] = e.target.checked; /*@dm*/syncLure(); /*@end*/requestDraw(); }));
+[['optLabels','labels'],['optSun','sun'],['optGrid','grid'],['optPower','power']/*@dm*/,['optAmber','amber']/*@end*/].forEach(([id,k])=>$(id).addEventListener('change', e=>{ state.opt[k] = e.target.checked; /*@dm*/syncLure(); /*@end*/requestDraw(); }));
+$('optPower').addEventListener('change', ()=>{ syncPowerKey(); layout(); });   // the key can wrap the controls onto another line
 /*@dm*/function syncLure(){
   $('lureCtl').hidden = !state.opt.amber;
   const m = amberMiss(state.lure), L = state.lure;
@@ -999,7 +1037,7 @@ function draw(){
 /*@dm*/  if(sc.amberImpact) drawImpact(sc);
 /*@end*/  if(state.view!=='map') drawMini(sc);
   updateText(sc);
-  syncFov();
+  syncFov(); syncPowerKey();
 }
 if(window.innerWidth <= 760){ roster.hidden = true; }
 let pending = false, lastFrame = performance.now();

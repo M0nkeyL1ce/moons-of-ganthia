@@ -103,6 +103,47 @@ function leyTrack(m){
   const per = subPoint(eclToEq(moonState(m,m.tp).u), m.tp);
   return {pts, per, wMax: dEdge/moonState(m,m.tp).d};
 }
+// Ley power: how strongly the ley lines bear on a place. MapMaker's rule (its docs/ley-power.md, config/ley_power.json):
+//   power = sum over lines of s/max(d, w/2)^2, in 1/mi, with d the great-circle miles to the line, w its width there and
+//   s = w times the line's fade. 1.0 is the power a mile from a one-mile-wide line at full strength; 4/w is standing on it.
+const R_PLANET_MI = R_PLANET/1.609344;
+function llUnit(lat, lon){ const c = Math.cos(lat*DEG); return [c*Math.cos(lon*DEG), c*Math.sin(lon*DEG), Math.sin(lat*DEG)]; }
+// a line's track as great-circle arcs, ready for nearest-point tests
+function leyArcs(track){
+  const P = track.pts, V = P.map(q=>llUnit(q.lat, q.lon));
+  return V.slice(1).map((B,i)=>{ const A = V[i], n = norm(cross(A,B));
+    return {A, B, n, u:cross(n,A), v:cross(B,n), th:Math.acos(Math.min(1, dot(A,B))), mid:norm([A[0]+B[0], A[1]+B[1], A[2]+B[2]]), w0:P[i].wMi, w1:P[i+1].wMi, a0:P[i].a, a1:P[i+1].a}; });
+}
+// one line's power at the unit vector p. soft (miles) rounds off the peak on the line, for pictures too coarse to show it
+function leyLinePower(arcs, p, soft=0){
+  let best = -2, arc = null, f = 0;                         // best: cosine of the distance to the nearest point so far
+  for(const s of arcs){
+    const x = dot(p, s.u); let c, g;
+    if(x >= 0 && dot(p, s.v) >= 0){ const h = dot(p, s.n); c = Math.sqrt(Math.max(0, 1 - h*h)); g = -1; }
+    else { const cA = dot(p, s.A), cB = dot(p, s.B); if(cA >= cB){ c = cA; g = 0; } else { c = cB; g = 1; } }
+    if(c > best){ best = c; arc = s; f = g; }
+  }
+  // the sine keeps short distances exact where a cosine near 1 cannot
+  let d; if(f < 0){ d = Math.asin(Math.min(1, Math.abs(dot(p, arc.n)))); f = Math.min(1, Math.atan2(dot(p, arc.u), dot(p, arc.A))/arc.th); }
+  else { const e = f ? arc.B : arc.A; d = 2*Math.asin(Math.min(1, Math.hypot(p[0]-e[0], p[1]-e[1], p[2]-e[2])/2)); }
+  const mi = d*R_PLANET_MI, w = arc.w0 + (arc.w1 - arc.w0)*f, a = arc.a0 + (arc.a1 - arc.a0)*f, m = Math.max(mi, w/2);
+  return w*a/(m*m + soft*soft);
+}
+// one line's power over the whole world, on an equirectangular grid w by h (cell centres, north row first).
+// Each 8 by 8 block of cells is tested only against the arcs that could be nearest to something in it.
+function leyGrid(arcs, w, h, soft){
+  const out = new Float32Array(w*h), N = 8, P = new Array(N*N);
+  for(let j0=0; j0<h; j0+=N) for(let i0=0; i0<w; i0+=N){
+    const nj = Math.min(N, h-j0), ni = Math.min(N, w-i0), at = (i,j)=>llUnit(90 - (j0+j+.5)*180/h, -180 + (i0+i+.5)*360/w);
+    const c = at((ni-1)/2, (nj-1)/2); let k = 0, far = 1;
+    for(let j=0;j<nj;j++) for(let i=0;i<ni;i++){ const p = P[k++] = at(i,j); far = Math.min(far, dot(p,c)); }
+    const dist = arcs.map(s=>Math.acos(Math.max(-1, Math.min(1, dot(c, s.mid))))); let lim = 9;
+    arcs.forEach((s,q)=>{ lim = Math.min(lim, dist[q] + s.th/2); }); lim += 2*Math.acos(far) + 1e-6;
+    const near = arcs.filter((s,q)=>dist[q] - s.th/2 <= lim);
+    k = 0; for(let j=0;j<nj;j++) for(let i=0;i<ni;i++) out[(j0+j)*w + i0+i] = leyLinePower(near, P[k++], soft);
+  }
+  return out;
+}
 /*@dm*/// Amber Moon: on a ~1,000-year orbit around the sun (semi-major axis 100× Ganthia's), modelled as a real orbit.
 // Solved so that (a) it was full, opposite the sun, when Sinclair saw it on the 39th of Greenmoon 9179, and
 // (b) on its natural path (no Moon Lure pulls) it passes 178,000 km from the planet's centre, directly over Dirole
@@ -160,4 +201,4 @@ function moonMag(m, s, t){
 /*@end*/  return -12.7 + 5*Math.log10(s.d/1.78e5) + sunTerm - 2.5*Math.log10(Math.max(0.005, s.frac*s.shadow*(ALBEDO[m.key]||1)));
 }
 const UMBRA_LEN = R_PLANET*D_SUN/(R_SUN-R_PLANET);
-if (typeof module!=='undefined') module.exports={/*@dm*/AMBER,AMBER_TC,AMBER_SPEED,CONTACT_KM,amberMiss,amberImpactT,amberPosAt,amberPos,amberState,/*@end*/moonMag,ALBEDO,ECLIPSE_SEEN,shadowFactor,PASS_DAY,PERI_KM,makeOrbit,sunLon,MOONS,moonState,sunVec,eclToEq,frame,eqToLocal,altAz,YEAR,ECC,A_KM,orbitPos,DEG,lst,subPoint,leyTrack,smooth,DIROLE_LAT,DIROLE_LON,toMapLon,fromMapLon,R_PLANET};
+if (typeof module!=='undefined') module.exports={/*@dm*/AMBER,AMBER_TC,AMBER_SPEED,CONTACT_KM,amberMiss,amberImpactT,amberPosAt,amberPos,amberState,/*@end*/moonMag,ALBEDO,ECLIPSE_SEEN,shadowFactor,PASS_DAY,PERI_KM,makeOrbit,sunLon,MOONS,moonState,sunVec,eclToEq,frame,eqToLocal,altAz,YEAR,ECC,A_KM,orbitPos,DEG,lst,subPoint,leyTrack,llUnit,leyArcs,leyLinePower,leyGrid,smooth,DIROLE_LAT,DIROLE_LON,toMapLon,fromMapLon,R_PLANET};

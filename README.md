@@ -41,4 +41,7 @@ To update the site: `python3 build.py`, commit `site/`, push.
   - `node tools/import_places.js [settlements.geojson]` — copies MapMaker's capitals, cities, towns and villages into `src/places.js` for the Place picker (default: `../wonderdraft-pipeline/master_data/settlements.geojson`). Re-run it, then `python3 build.py`, when places change in MapMaker.
   - `node tools/amber3.js` — prints the Amber Moon's distance, phase, place and magnitude through 9179, read from `src/app.js`.
 
+The Ley lines view's **Ley power** heat map uses MapMaker's rule (`leyLinePower` in `src/core.js`; MapMaker's `docs/ley-power.md`
+and `config/ley_power.json`). Change the rule in both places or they will disagree.
+
 After changing any orbital constant, re-run the tuning scripts: the Dirole crossings and the Amber solution depend on all of them.
