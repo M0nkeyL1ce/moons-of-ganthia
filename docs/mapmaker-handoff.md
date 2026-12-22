@@ -103,7 +103,7 @@ player site is public and some may be DM secrets.
   3. Commit `master_data/ley_lines.geojson` on its own (code and `master_data/` never share a commit).
   4. In a running MapMaker, toggle the layer off and on.
 - **Settlements changed in MapMaker**: in moons-of-ganthia run `node tools/import_places.js`, then
-  `python3 build.py`, and commit `src/places.js` and `site/index.html`. Settlement power in MapMaker is
+  `python3 build.py`, and commit `src/places.js` and `site/`. Settlement power in MapMaker is
   recomputed from the store each time the layer is turned on.
 - **Dirole moved in MapMaker**: update `DIROLE_LAT` / `DIROLE_LON` in the viewer's `src/core.js`, then
   re-run `tools/tune2.js` / `tools/fine2.js` (Black and Red) and `tools/solve.js` (Amber Moon) and paste

@@ -1,5 +1,5 @@
-// Cloudflare deploy: static assets only, from site/ (the player edition that build.py writes).
-// Never point this at the repo root: src/ holds the DM-only Amber Moon code.
+// Cloudflare deploy: static assets only, from site/, as build.py writes it: the player edition at / and
+// the DM edition at /dm (open to anyone with the address, by choice; the player page never links to it).
 {
   "name": "moons-of-ganthia",
   "compatibility_date": "2025-09-01",

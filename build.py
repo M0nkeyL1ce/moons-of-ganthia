@@ -5,10 +5,11 @@ Source between @dm markers is for the DM only (the Amber Moon and its 9179 pass)
   /*@dm*/ dm text /*@end*//*@player player text*/  to swap a value (the source stays valid JS for Node).
 
   site/index.html            player edition, full HTML document; Cloudflare deploys only site/ (wrangler.jsonc)
-  dm/index.html              DM edition, full HTML document; open it locally
+  site/dm/index.html         DM edition, full HTML document; served at /dm, open to anyone with the address
   dm/moons-of-ganthia.html   DM edition as a full document with the Claude artifact's meta tags; the form published as the artifact
 
-dm/ is gitignored, so GitHub Pages never serves it.
+The player page never links to /dm, and the DM page asks search engines not to list it.
+dm/ is gitignored.
 """
 import re
 import sys
@@ -38,8 +39,9 @@ SEARCH = ("An animated night sky over the planet Ganthia with its moons, an orre
           "the sky. A dark observatory look with a moon roster and brass-edged controls; a fantasy planetarium and "
           "moon-phase calendar.")
 
-def document(head, body, script, artifact=False):
-    """A full HTML document. artifact=True keeps the Claude artifact's meta tags (viewport-fit sides, search text)."""
+def document(head, body, script, artifact=False, unlisted=False):
+    """A full HTML document. artifact=True keeps the Claude artifact's meta tags (viewport-fit sides, search text).
+    unlisted=True asks search engines not to list the page."""
     doc_head = ('<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
                 '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">\n'
                 '<meta name="description" content="Moons of Ganthia: the sky, orrery and ley lines of Ganthia\'s moons.">\n')
@@ -47,10 +49,12 @@ def document(head, body, script, artifact=False):
         head = head.replace('</title>\n', f'</title>\n<meta name="claude:search" content="{SEARCH}">\n', 1)
     else:
         head = head.replace('<meta name="claude:viewport-fit-sides" content="cover">\n', '')
+    if unlisted:
+        doc_head += '<meta name="robots" content="noindex,nofollow">\n'
     return (doc_head + head + '<style>html,body{margin:0}</style>\n</head>\n<body>\n' + body + script + '</body>\n</html>\n')
 
 def write(path, text):
-    path.parent.mkdir(exist_ok=True)
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
     print(f"wrote {path.relative_to(root)}, {len(text.encode())} bytes")
 
@@ -61,5 +65,5 @@ if found:
 write(root / "site" / "index.html", player)
 
 dm = fragment(dm=True)
-write(root / "dm" / "index.html", document(*dm))
+write(root / "site" / "dm" / "index.html", document(*dm, unlisted=True))
 write(root / "dm" / "moons-of-ganthia.html", document(*dm, artifact=True))
