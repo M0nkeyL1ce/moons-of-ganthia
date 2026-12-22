@@ -375,7 +375,10 @@ function oproj(p){
   const s = ocam.f/z;
   return {x: ocam.cx + dot(v,ocam.right)*s, y: ocam.cy - dot(v,ocam.up)*s, s, z};
 }
-const orbitPaths = MOONS.map(m=>{ const pts=[]; for(let i=0;i<=240;i++){ const r = orbitPos(m, m.tp, m.tp + YEAR*i/240); pts.push([r[0]/U, r[1]/U, r[2]/U]); } return pts; });
+// Each path is sampled evenly around the ellipse, not evenly in time: a moon moves about 25 times as fast
+// at closest pass as at its farthest, so even time steps leave a few long chords there, and the moon runs outside them.
+// (x is a moon's place around the ellipse; cubing it packs the points toward the closest pass, where the view zooms in.)
+const orbitPaths = MOONS.map(m=>{ const pts=[], N=720; for(let i=0;i<=N;i++){ const x = 2*i/N - 1, E = Math.PI*(0.15*x + 0.85*x*x*x), r = orbitPos(m, m.tp, m.tp + YEAR*(E - ECC*Math.sin(E))/(2*Math.PI)); pts.push([r[0]/U, r[1]/U, r[2]/U]); } return pts; });
 /*@dm*/function amberPath(){ const pts=[], ti = amberImpactT(state.lure); for(let t=397;t<=403;t+=0.02){ if(ti!==null && t>ti) break; const r=amberPosAt(t, state.lure); pts.push([r[0]/U,r[1]/U,r[2]/U]); } return pts; }
 /*@end*/function polyline3(pts, style, width, dash){
   ctx.strokeStyle = style; ctx.lineWidth = width; ctx.setLineDash(dash||[]);
